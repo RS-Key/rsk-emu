@@ -1064,12 +1064,15 @@ fn every_display_hook_is_accounted_for() {
 #[test]
 fn remote_wake_release_does_not_require_a_touch_poll() {
     use std::io::{BufRead, BufReader, Write};
-    use std::os::unix::fs::DirBuilderExt;
+    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixStream;
 
-    let dir = std::env::temp_dir().join(format!("rsk-wake-{}", std::process::id()));
-    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-    let path = dir.join("s");
+    // A build sandbox's TMPDIR can exceed the Unix socket path limit on its own.
+    let dir = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .unwrap();
+    let path = dir.path().join("s");
     let (mut parts, _) = open(
         None,
         crate::device::Queued::default(),
@@ -1100,7 +1103,7 @@ fn remote_wake_release_does_not_require_a_touch_poll() {
     }
     let reply = up.join().unwrap();
     std::fs::remove_file(path).unwrap();
-    std::fs::remove_dir(dir).unwrap();
+    dir.close().unwrap();
     assert_eq!(reply, "ok wake_pressed=false\n");
     assert!(!rsk_display::Hooks::wake_pressed(&parts.hooks));
 }
