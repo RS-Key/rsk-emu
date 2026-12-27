@@ -88,3 +88,27 @@ Add the AGPL-3.0-only header to new sources. Include user-facing changes in
 the [manual](docs/emulator/overview.md). Document any changes to the Control
 API for both SDKs. Give the commands you ran, target OS and any tests that
 still need hardware or a particular driver.
+
+## Pre-commit checks
+
+Install [Betterleaks 2.0.3](https://github.com/betterleaks/betterleaks/releases/tag/v2.0.3)
+on your PATH and enable the [hook](.githooks/pre-commit) once per clone.
+
+```sh
+git config --local core.hooksPath .githooks
+git hook run pre-commit
+```
+
+The hook scans the staged snapshot for secrets, redacts findings and
+checks the diff for whitespace errors. Unstaged edits stay out of the checks.
+
+The hook runs rustfmt, Clippy and the desktop and chip unit tests.
+Changes under `bundle/` or `web/` also run that workspace's checks.
+The web tests need Node.js. Cargo runs offline, so fetch each workspace's
+locked dependencies before the first run.
+
+```sh
+cargo fetch --locked
+cargo fetch --locked --manifest-path bundle/Cargo.toml
+cargo fetch --locked --manifest-path web/Cargo.toml
+```
