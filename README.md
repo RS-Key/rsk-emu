@@ -30,11 +30,15 @@ For **your own application**, [build the desktop app](#building-from-source)
 and set up USB/IP on the same machine. The USB/IP client connects over
 loopback. Your application uses its usual USB interfaces and needs no SDK.
 
-| Host | USB/IP setup |
-| --- | --- |
-| [Linux](docs/emulator/install/linux.md) | Install `usbip`, load `vhci_hcd` and grant access to the HID devices. For smart cards, add pcscd and libccid. |
-| [macOS](docs/emulator/install/macos.md) | Install MacUSBIP in Applications. Leave **Sharing** off. |
-| [Windows 11 x64](docs/emulator/install/windows.md) | Install usbip-win2 and its signed driver. |
+| Setup guide | USB/IP client | On the host |
+| --- | --- | --- |
+| [Linux](docs/emulator/install/linux.md#set-up-usbip) | `usbip` for [Debian](https://packages.debian.org/stable/usbip), [Ubuntu 24.04](https://packages.ubuntu.com/noble-updates/linux-tools-common), [Fedora](https://packages.fedoraproject.org/pkgs/usbip/usbip/) or [Arch Linux](https://archlinux.org/packages/extra/x86_64/usbip/) | Install the tools for your kernel, load `vhci_hcd` and grant access to HID devices. |
+| [macOS](docs/emulator/install/macos.md#install-macusbip) | [MacUSBIP](https://github.com/tarekwasfy01/MacUSBIP/releases/latest) | Install the signed `.pkg` and leave **Sharing** off. |
+| [Windows 11 x64](docs/emulator/install/windows.md#install-usbip-win2) | [usbip-win2](https://github.com/vadimgrn/usbip-win2/releases) | Run the x64 installer and install its signed driver. |
+
+For [smart cards on Linux](docs/emulator/install/linux.md#use-smart-cards),
+install the [PC/SC service](https://pcsclite.apdu.fr/) and a
+[CCID driver](https://ccid.apdu.fr/).
 
 Open **Settings → USB/IP → Open** or run `rsk-emu doctor` to check the
 setup. If your application runs in a VM, [connect the key to the guest](docs/emulator/external-usb.md).
