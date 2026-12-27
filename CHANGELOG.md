@@ -10,6 +10,7 @@
 ### Emulator
 
 - The status bar and CLI show the version from the Cargo manifest.
+- Keep Picoem in BOOTSEL when a timer interrupt coincides with a USB reboot request.
 - Recognize prompts and reconstruct recorded tabs in all nine built-in display palettes.
 - Use the independent RS-Key firmware source for desktop and browser builds.
   The device build reports the firmware revision separately from the app.
