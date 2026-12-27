@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 RS-Key contributors
+
+# Explicit opt-in with cargo --config .cargo/local-rs-key.toml build.
+[resolver]
+lockfile-path = "target/local/Cargo.lock"
+
+[env]
+RSK_EMU_CONFIG = { value = ".cargo/local-rs-key.toml", relative = true, force = true }
+
+[patch."https://github.com/TheMaxMur/RS-Key"]
+rsk-crypto = { path = "../RS-Key/crates/rsk-crypto" }
+rsk-devconf = { path = "../RS-Key/crates/rsk-devconf" }
+rsk-device = { path = "../RS-Key/crates/rsk-device" }
+rsk-display = { path = "../RS-Key/crates/rsk-display" }
+rsk-fido = { path = "../RS-Key/crates/rsk-fido" }
+rsk-fs = { path = "../RS-Key/crates/rsk-fs" }
+rsk-led = { path = "../RS-Key/crates/rsk-led" }
+rsk-mgmt = { path = "../RS-Key/crates/rsk-mgmt" }
+rsk-oath = { path = "../RS-Key/crates/rsk-oath" }
+rsk-openpgp = { path = "../RS-Key/crates/rsk-openpgp" }
+rsk-otp = { path = "../RS-Key/crates/rsk-otp" }
+rsk-phy = { path = "../RS-Key/crates/rsk-phy" }
+rsk-piv = { path = "../RS-Key/crates/rsk-piv" }
+rsk-rescue = { path = "../RS-Key/crates/rsk-rescue" }
+rsk-rsa = { path = "../RS-Key/crates/rsk-rsa" }
+rsk-sdk = { path = "../RS-Key/crates/rsk-sdk" }
+rsk-secret = { path = "../RS-Key/crates/rsk-secret" }
+rsk-store = { path = "../RS-Key/crates/rsk-store" }
+rsk-ui = { path = "../RS-Key/crates/rsk-ui" }
+rsk-usb = { path = "../RS-Key/crates/rsk-usb" }
+rsk-vendor = { path = "../RS-Key/crates/rsk-vendor" }
+
+[patch.crates-io]
+crypto-bigint = { path = "../RS-Key/third_party/crypto-bigint" }
+p256 = { path = "../RS-Key/third_party/p256" }
+p384 = { path = "../RS-Key/third_party/p384" }
+sequential-storage = { path = "../RS-Key/third_party/sequential-storage" }

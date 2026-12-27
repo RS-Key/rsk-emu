@@ -1,0 +1,18 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (C) 2026 RS-Key contributors -->
+
+# RS-Key Emulator changes
+
+## [Unreleased]
+
+### Emulator
+
+- Hide recording shortcuts until a key starts. With all keys stopped,
+  Focus offers the library only when it contains saved keys.
+
+- Check installed source and worker hashes and license files against the platform SBOM.
+- Show local changes and the source and worker hashes in **Device & build**.
+- Build the desktop and Native worker with Cargo on Windows, Linux and macOS.
+- Run the same RP2350 display model on the desktop and in a browser.
+- Compile a device from a local RS-Key checkout using the installed application.
+- Allow Windows to clear a damaged cache entry once its last user exits.

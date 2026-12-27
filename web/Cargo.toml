@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 RS-Key contributors
+
+# The display board in a browser tab. A detached workspace: the released desktop
+# emulator keeps a lock file without the JavaScript bindings.
+[package]
+name = "rsk-emu-web"
+version = "0.1.0"
+license = "AGPL-3.0-only"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rsk-emu-chip = { path = "../chip" }
+rsk-crypto = { git = "https://github.com/TheMaxMur/RS-Key", rev = "9dc9cc239c05fe32c04bff169731e88f17e3dff7" }
+rsk-fido = { git = "https://github.com/TheMaxMur/RS-Key", rev = "9dc9cc239c05fe32c04bff169731e88f17e3dff7" }
+rsk-secret = { git = "https://github.com/TheMaxMur/RS-Key", rev = "9dc9cc239c05fe32c04bff169731e88f17e3dff7" }
+rsk-usb = { git = "https://github.com/TheMaxMur/RS-Key", rev = "9dc9cc239c05fe32c04bff169731e88f17e3dff7" }
+minicbor = { version = "2.3", features = ["std"] }
+# The JavaScript boundary, so that this crate writes no `unsafe` of its own. The
+# version must equal the wasm-bindgen CLI used for the page.
+wasm-bindgen = "=0.2.129"
+
+[workspace]
+
+[profile.dev]
+opt-level = "s"
+
+# The page interprets two Cortex-M33 cores; every one of these is speed.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+# The device's own vendored curves, as in the root workspace. They need 32-bit
+# limbs on a 32-bit target, so a wasm32 build sets `--cfg cpubits="32"`.
+[patch.crates-io]
+crypto-bigint = { git = "https://github.com/TheMaxMur/RS-Key", rev = "9dc9cc239c05fe32c04bff169731e88f17e3dff7" }
+p256 = { git = "https://github.com/TheMaxMur/RS-Key", rev = "9dc9cc239c05fe32c04bff169731e88f17e3dff7" }
+p384 = { git = "https://github.com/TheMaxMur/RS-Key", rev = "9dc9cc239c05fe32c04bff169731e88f17e3dff7" }
