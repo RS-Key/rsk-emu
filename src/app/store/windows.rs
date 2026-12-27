@@ -40,6 +40,8 @@ pub(in crate::app) fn library(path: &Path) -> Result<()> {
             let result = Command::new(
                 PathBuf::from(win).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
             )
+            // Windows PowerShell cannot load Get-Acl from inherited PowerShell 7 modules.
+            .env_remove("PSModulePath")
             .env("RSK_ACL_PATH", path)
             .args([
                 "-NonInteractive",

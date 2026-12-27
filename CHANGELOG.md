@@ -25,3 +25,4 @@
 - Run the same RP2350 display model on the desktop and in a browser.
 - Compile a device from a local RS-Key checkout using the installed application.
 - Allow Windows to clear a damaged cache entry once its last user exits.
+- Reopen saved keys from PowerShell 7 on Windows without a false permissions error.

@@ -77,6 +77,34 @@ impl Drop for Labless {
 }
 #[cfg(windows)]
 #[test]
+fn private_library_reopens_with_powershell_7_module_paths() {
+    let app = Labless::new();
+    let saved = app.ok(&["create", "one"]);
+    // Model a PowerShell 7 module that Windows PowerShell 5.1 cannot load.
+    let modules = app.0.path().join("modules");
+    let security = modules.join("Microsoft.PowerShell.Security");
+    fs::create_dir_all(&security).unwrap();
+    fs::write(
+        security.join("Microsoft.PowerShell.Security.psd1"),
+        "@{ ModuleVersion = '7.0'; PowerShellVersion = '7.0'; CmdletsToExport = 'Get-Acl' }",
+    )
+    .unwrap();
+    let mut cmd = app.command();
+    cmd.env("PSModulePath", modules);
+    let list = app.capture(cmd, &["list"]);
+    assert!(
+        list.status.success(),
+        "{}",
+        String::from_utf8_lossy(&list.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&list.stdout).unwrap()[0]["id"],
+        saved["id"]
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn owner_delivers_stop_to_a_slow_pipe_reader() {
     use std::io::{BufRead, BufReader, Write};
     use std::process::Stdio;
