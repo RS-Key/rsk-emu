@@ -8,6 +8,8 @@ Register a passkey in a browser, open a PIV session or run your existing
 USB tests from your own project directory. Applications use the same
 FIDO HID, PC/SC and OTP HID interfaces they use with a physical key.
 
+![RS-Key Emulator in Workbench showing the RP2350-One board and a request to press BOOT in the event log](docs/images/emulator/workspace.png)
+
 You can press the button in the desktop window, answer a request from a
 terminal or automate it with the [Python and TypeScript SDK](docs/emulator/sdk.md).
 All three can control the same running key.
