@@ -3,9 +3,14 @@
 
 # What an emulator run establishes
 
-If the test is “Can Alice sign in?”, check the result at the relying
-party (RP). A connected USB device, a confirmed touch and a successful
-reply each answer a narrower question.
+To check that Alice signed in, read the account at the relying party
+(RP). A connection, a confirmed touch and a successful USB reply
+each establish only one step of the sign-in.
+
+For CI, [choose a check](ci.md) that exercises the path you depend on.
+A marker tests the control connection, the USB client opens the
+authenticator and the [browser test](sdk/playwright.md) also checks
+the server account. Use the runner’s result to decide whether the job passed.
 
 ## Read the result at the right place
 
@@ -62,7 +67,7 @@ Neither backend establishes resistance to physical tampering, correct
 provisioning of hardware secure boot or certification. Virtual OTP
 memory in a Picoem store is part of the test state. Copying that store
 says nothing about irreversible fuse operations on a board. See the
-[hardware assumptions](https://github.com/TheMaxMur/RS-Key/blob/develop/docs/threat-model.md) and [tested combinations](compatibility.md).
+[hardware assumptions](https://docs.rskey.dev/threat-model.html) and [tested combinations](compatibility.md).
 
 ## Protect test data
 

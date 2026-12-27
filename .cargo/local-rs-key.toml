@@ -8,7 +8,7 @@ lockfile-path = "target/local/Cargo.lock"
 [env]
 RSK_EMU_CONFIG = { value = ".cargo/local-rs-key.toml", relative = true, force = true }
 
-[patch."https://github.com/TheMaxMur/RS-Key"]
+[patch."https://github.com/RS-Key/RS-Key"]
 rsk-crypto = { path = "../RS-Key/crates/rsk-crypto" }
 rsk-devconf = { path = "../RS-Key/crates/rsk-devconf" }
 rsk-device = { path = "../RS-Key/crates/rsk-device" }

@@ -9,7 +9,7 @@ const PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/source.zip"));
 pub const BUILTIN: &str = env!("RSK_INPUT_HASH");
 const WORKER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/worker.zip"));
 pub const REVISION: &str = env!("RSK_FIRMWARE_REVISION");
-const ORIGIN: &str = "https://github.com/TheMaxMur/RS-Key.git";
+const ORIGIN: &str = "https://github.com/RS-Key/RS-Key.git";
 
 pub struct Sources {
     pub hash: String,

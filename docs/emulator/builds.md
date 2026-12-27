@@ -3,10 +3,10 @@
 
 # Run another device build
 
-Keep the installed `rsk-emu`. Changing a PIN, the LED or the set of
-USB interfaces uses the [profile](profiles.md) at creation. Changing
-a Cargo feature or testing a different revision can require new device
-code. Native runs a host worker. Picoem boots a combined firmware ELF.
+Use a [profile](profiles.md) to set a new key's PIN, LED and USB
+interfaces. To test a different revision or Cargo feature, build a Native
+host worker or a combined firmware ELF for Picoem. Keep your installed
+`rsk-emu` in place.
 
 [![Build from bundled sources, a checkout or a Git revision. At launch select a bundled build, cached artifact or external Picoem ELF](../images/emulator/builds.svg)](../images/emulator/builds.svg)
 
@@ -22,8 +22,10 @@ the client asked to skip it. A browser's preliminary credential check
 can now prompt for a touch. Keep manual confirmation on when comparing
 the two builds.
 
-Save this as `strict.toml`. The same profile works for
+Save this as <a href="#strict-toml" data-example="strict-toml">strict.toml</a>. The same profile works for
 both engines.
+
+<div id="strict-toml">
 
 ```toml
 version = 1
@@ -31,6 +33,8 @@ version = 1
 [build]
 features = ["strict-up"]
 ```
+
+</div>
 
 ### In the desktop
 
@@ -47,7 +51,12 @@ features = ["strict-up"]
    A successful build fills **Build ID**. Start the key and check
    **Device & build**.
 
+<details>
+<summary>Filters in the firmware editor</summary>
+
 [![Firmware with a feature search field, active filter and grouped options](../images/emulator/profile-firmware.png)](../images/emulator/profile-firmware.png)
+
+</details>
 
 **Edit as text** accepts a comma-separated list. **Show list** returns
 to the checkboxes. An implied feature stays checked until you remove
@@ -58,7 +67,12 @@ features. Without a profile the feature picker appears directly in
 **Device version & build**. Use **Reset to defaults** to clear manual
 feature choices.
 
+<details>
+<summary>Device version and local source settings</summary>
+
 [![Device version and build with the revision, local source, build ID and offline build controls visible](../images/emulator/source-form.png)](../images/emulator/source-form.png)
+
+</details>
 
 With a profile selected, **Device version & build** points you back to
 **Edit a copy**. You can still choose the source and check prerequisites here.
@@ -126,23 +140,34 @@ choose **Device & build**. Compare the **Build** column with the
 `build` object in `status`. For a browser test, omit `--export-only`
 and [attach locally](connections.md).
 
+<details>
+<summary>Native build ID</summary>
+
 [![Device and build shows the Native build ID and strict-up under both Requested features and Active features](../images/emulator/id.png)](../images/emulator/id.png)
+
+</details>
 
 | In **Device & build** | In `status.build` | Check |
 | --- | --- | --- |
 | Requested features | `features` | `["strict-up"]` for this profile |
 | Active features | `enabled` | Includes dependencies. Here it also reads `["strict-up"]` |
 | Build ID | `build_id` | Matches the cache entry for this backend and target |
-| Local changes | `modified` | Whether the selected firmware inputs differ from their Git revision, when known |
-| Source SHA-256 | `source_hash` | Digest of the source archive |
-| Worker SHA-256 | `worker_hash` | Digest of the Native worker sources, when available |
 | SHA-256 | `sha256` | Digest of the worker or ELF |
 | RS-Key revision | `revision` | The resolved source revision, which may differ from the requested branch name |
+| Local changes | `modified` | Whether the firmware inputs differ from the Git revision, if known |
+| Source SHA-256 | `source_hash` | Digest of the source archive |
+| Worker SHA-256 | `worker_hash` | Digest of the Native worker sources, when available |
 
 Click a value to copy its full text. The missing local reader and HID
 paths in this screenshot are expected for an unattached export.
 
 ## Pin the result
+
+On a CI worker, resolve the build before the test starts. Save the
+full build ID beside the report. On a worker with that build cached,
+pass `--build-id BUILD_ID` to the CLI or `--rskey-build-id BUILD_ID` to
+[pytest](sdk/pytest.md#fixture-options). For two different builds, run
+one backend per job and keep the IDs separate.
 
 Choose the input that matches what you want to repeat. Replace
 `REF` and `BUILD_ID` with your revision or the full 64-digit hex ID.
@@ -171,7 +196,12 @@ In **Device profile → Firmware**, try selecting `pqc-long-attestation`
 on a revision that offers it. The editor counts one explicit selection.
 The grey tick beside `pqc-attestation` shows the dependency.
 
+<details>
+<summary>Required attestation feature</summary>
+
 [![Selecting pqc-long-attestation also checks pqc-attestation and shows one required feature](../images/emulator/dependent.png)](../images/emulator/dependent.png)
+
+</details>
 
 Clear the feature that requires the dependency to remove the grey
 tick. Another example is `fido-conformance`, which also enables
@@ -184,7 +214,12 @@ features from cache** in the profile editor for a prepared revision.
 Only an explicit build can fetch a revision. Until the editor has the
 source metadata it cannot check a typed feature name against that tree.
 
+<details>
+<summary>Revision and cached features</summary>
+
 [![With v0.5.0 entered, Firmware keeps the feature name and offers Load features from cache](../images/emulator/revision.png)](../images/emulator/revision.png)
+
+</details>
 
 ### Resolve a revision conflict
 
@@ -201,7 +236,12 @@ revision = "v0.5.0"
 rsk-emu build --revision develop --profile old.toml --offline
 ```
 
+<details>
+<summary>Conflicting revision error</summary>
+
 [![The launcher reports conflicting build.revision and --revision before starting a build](../images/emulator/revision-conflict.png)](../images/emulator/revision-conflict.png)
+
+</details>
 
 Remove one revision selector or make them agree. If the launcher says
 `choose one feature source`, remove either `--features` or the profile's

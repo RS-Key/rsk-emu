@@ -11,7 +11,7 @@ import subprocess
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-UPSTREAM = "https://github.com/TheMaxMur/RS-Key"
+UPSTREAM = "https://github.com/RS-Key/RS-Key"
 FORKS = {"crypto-bigint", "p256", "p384", "sequential-storage"}
 
 

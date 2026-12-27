@@ -25,7 +25,7 @@ fn manifest(text: &str) -> String {
         {
             let item = spec.as_table_mut().unwrap();
             if item.get("git").and_then(toml::Value::as_str)
-                == Some("https://github.com/TheMaxMur/RS-Key")
+                == Some("https://github.com/RS-Key/RS-Key")
             {
                 item.remove("git");
                 item.remove("rev");
@@ -43,7 +43,7 @@ fn lockfile(text: &str) -> String {
         if row
             .get("source")
             .and_then(toml::Value::as_str)
-            .is_some_and(|s| s.starts_with("git+https://github.com/TheMaxMur/RS-Key?rev="))
+            .is_some_and(|s| s.starts_with("git+https://github.com/RS-Key/RS-Key?rev="))
         {
             row.remove("source");
         }

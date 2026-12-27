@@ -7,6 +7,9 @@
 
 ### Emulator
 
+- Use the independent RS-Key firmware source for desktop and browser builds.
+  The device build reports the firmware revision separately from the app.
+
 - In the light theme, show a stopped worker as unavailable in Focus, wrap
   recovery instructions and distinguish failed USB/IP checks from warnings.
 - Hide recording shortcuts until a key starts. With all keys stopped,

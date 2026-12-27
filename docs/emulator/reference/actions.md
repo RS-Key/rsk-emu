@@ -3,10 +3,10 @@
 
 # Owner actions
 
-Every example in the tables shows fields to put **at the top level**
-of a [Control API v1 request](../api.md). Supply `v` and a fresh integer
-`id`. For writes, include the `session` and `attachment` you observed.
-For example, the complete selection request looks like this.
+Put each action's fields at the top level of the
+[Control API request](../api.md). Include `v` and a fresh integer `id`.
+Writes also need the `session` and `attachment` you observed.
+A complete selection request looks like this.
 
 ```json
 {"v":1,"id":18,"session":"S","attachment":1,"action":"select","choice":"skip","request":"R"}
@@ -16,6 +16,10 @@ Replace `S`, `1` and `R` with live values. In the tables, `L` stands
 for the lease returned by `claim`. Add `"lease":"L"` to writes while
 you hold it. Omit unused fields. In particular, `request:null` can
 have a different meaning from an omitted `request`.
+
+For a shell script, [select the key and bind the answer](../control.md#bind-the-answer-to-the-prompt-you-inspected).
+For a long-running test, [let the SDK renew the lease](../desktop/handoff.md).
+When sending your own request, check these fields first.
 
 1. Read `status.actions` for the configuration. For example, a button
    key has no `panel` and an export has no local `connect`.

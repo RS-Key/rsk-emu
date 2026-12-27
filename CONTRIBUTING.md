@@ -8,6 +8,16 @@ root of this checkout. Only a build of the board firmware targets ARM.
 The standalone browser workspace targets WebAssembly. A normal desktop
 build needs neither target.
 
+## Firmware revisions
+
+The Git revision in `Cargo.toml` selects the firmware bundled with this
+application. Update the desktop and web manifests and lockfiles together
+when you need a new firmware feature or want to ship an updated image.
+Verify both graphs with `python3 scripts/check_sources.py` and
+`python3 scripts/check_sources.py --web`. Firmware CI independently selects
+a compatible emulator and builds the firmware under review. An application
+release does not require updating that selection.
+
 ## Work with a second checkout
 
 To test the app against edits to the firmware, place `RS-Key` beside
@@ -88,6 +98,18 @@ Add the AGPL-3.0-only header to new sources. Include user-facing changes in
 the [manual](docs/emulator/overview.md). Document any changes to the Control
 API for both SDKs. Give the commands you ran, target OS and any tests that
 still need hardware or a particular driver.
+
+## Preview the manual
+
+Keep emulator chapters in `docs/emulator/` and their images in
+`docs/images/emulator/`. Use relative links within the emulator manual.
+Link to firmware chapters with `https://docs.rskey.dev/` URLs ending in
+`.html`. The shared book resolves these links within each version.
+
+From an adjacent RS-Key checkout, run
+`RSK_EMU_SOURCE=../rsk-emu nix develop -c ./scripts/docs.sh check`.
+Use `serve` instead of `check` to preview the interactive examples.
+Add new chapters to `docs/SUMMARY.md` in RS-Key when updating the pin.
 
 ## Pre-commit checks
 

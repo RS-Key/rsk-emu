@@ -3,13 +3,17 @@
 
 # Troubleshoot by symptom
 
-Keep the failing key running while you inspect it. Stopping a temporary
-key discards its credentials. If the owner has already gone away,
-[check the saved state](recovery.md) before starting a replacement.
+**Keep the key running.** Stopping a temporary key discards its
+credentials. If its process has already exited, [check the saved
+state](recovery.md) before starting a replacement.
 
 | What you see | Where to start |
 | --- | --- |
+| Tests pass locally but the CI job fails | [Check the job account and reports](#when-a-ci-job-fails) |
 | The shell cannot find the command or the key | [Check the executable and owner](#find-the-running-key) |
+| The USB client is installed but the first connection fails | [Check a temporary USB connection](connections.md#test-usb-before-starting-a-key) |
+| The screen says **Unavailable** after a worker failure | [Read the events and restart the key](recovery.md#the-worker-stopped) |
+| A saved device needs its original build | [Supply the matching worker or board image](library.md#reopen-a-key-with-its-previous-build) |
 | The window shows a key but the application sees nothing | [Find the USB connection](#where-is-the-usb-device) |
 | Linux reports a missing library, an attach failure or no OTP device | [Linux](#linux) |
 | The Mac has USBIP Client.app but startup fails | [macOS](#macos) |
@@ -17,6 +21,25 @@ key discards its credentials. If the owner has already gone away,
 | GetInfo works but PIV has no reader | [Check CCID and reader discovery](#fido-works-but-piv-has-no-reader) |
 | A browser offers only local passkeys, times out or leaves you signed out | [Follow the request](#the-browser-cannot-finish-a-sign-in) |
 | An input request is stale, a key is busy or a build fails | [Check the owner, build or recording](#other-failures) |
+
+## When a CI job fails
+
+Use the directory printed by the failed run. Check the original logs
+on the private worker before cleanup. A retry gets a new directory.
+
+<div data-cases="Where did the job stop?">
+
+| Symptom | Evidence | What to check | Next step |
+| --- | --- | --- | --- |
+| Startup | `pytest.log` | An unknown `--rskey-` option means the Python interpreter did not load the plugin. | Run [the environment checks](ci.md#choose-a-runner) under the job account. |
+| USB | `wait("hid")` | The worker can control the key but has no usable local HID path. | Check [attachment and permissions](connections.md). Run the export test separately to isolate startup. |
+| Reports | `pair.log` | A passing selection can still omit a backend or a recording. | Read [the JUnit properties](ci/reports.md#from-pytest-junit). Check both session IDs before repeating the test. |
+| Browser | `attempts.log` | The browser run has its own verdict and attachments. | Read `playwright.log` first. [Match the attempt](ci/reports.md#from-playwright-json) to its trace. |
+
+</div>
+
+If cancellation interrupted cleanup, [locate the original owner](recovery.md#after-a-ci-job-was-interrupted)
+before allowing another job on the host.
 
 ## Find the running key
 
@@ -41,7 +64,7 @@ rsk-emu status alice
   reopens the desktop on that session. A second `start` creates a
   conflict if the name or store is still in use.
 
-For a short view, save the following as `key_status.py`. It reads
+For a short view, save the following as <a href="#key-status-py" data-example="key-status-py">key_status.py</a>. It reads
 the CLI status without taking control or opening USB. It prints
 interface **availability** in place of local paths.
 
@@ -156,7 +179,12 @@ advanced from 1 to 2. Both client probes worked again. A cached path
 can look identical after a reconnect. Open a new handle from the latest
 status even in that case.
 
+<details>
+<summary>Windows device checks across reconnection</summary>
+
 [![Windows 11. GetInfo finds no local interface after disconnect. After connect the attachment advances to 2, GetInfo returns the versions and PIV SELECT returns 9000.](../images/emulator/windows-reopen.png)](../images/emulator/windows-reopen.png)
+
+</details>
 
 If `session` changed, discard the previous cursor and prompt tokens.
 For `listening=no`, check [display setup](desktop/input.md#touchscreen)
@@ -209,7 +237,12 @@ The [FIDO-only profile](reference/profile.md#expose-only-fido) produced `ready=y
 `otp_hid=no`. Its `build.interfaces` contained only `fido`. Installing
 a keyboard driver would leave that configuration unchanged.
 
+<details>
+<summary>FIDO-only and default builds on Linux</summary>
+
 [![Linux ARM64. The FIDO-only build has no OTP handle. On a separate default key the OTP firmware report reads 5.8.0.](../images/emulator/linux-otp-check.png)](../images/emulator/linux-otp-check.png)
+
+</details>
 
 The lower half shows a different temporary key after reconnect. To
 check the default interfaces, save [otp_status.py](integrations.md#otp-status-py)
@@ -359,7 +392,12 @@ On the default Native key all three systems passed GetInfo but
 The helper looks up the reader selected by the owner. By default the
 owner watches only the two HID paths on this configuration.
 
+<details>
+<summary>PC/SC discovery on macOS</summary>
+
 [![macOS with MacUSBIP. With CCID configured, the first run shows reader=no. A separate launch with --wait-pcsc gets reader=yes and PIV SELECT 9000.](../images/emulator/mac-pcsc-check.png)](../images/emulator/mac-pcsc-check.png)
+
+</details>
 
 First read `build.interfaces` in `rsk-emu status alice`. If `ccid` is
 absent, enabling the wait alone fails with `--wait-pcsc needs CCID`.

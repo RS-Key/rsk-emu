@@ -4,10 +4,10 @@
 # Verify an emulator download
 
 Check the repository and tag on the download page. For a file from
-[RS-Key firmware releases](https://github.com/TheMaxMur/RS-Key/releases),
+[RS-Key firmware releases](https://github.com/RS-Key/RS-Key/releases),
 open `docs/supply-chain.md` at that firmware tag and use its original
-manifest and signing identity. For example, [v0.5.0](https://github.com/TheMaxMur/RS-Key/releases/tag/v0.5.0)
-ships firmware and verification files only. Its [verification guide](https://github.com/TheMaxMur/RS-Key/blob/v0.5.0/docs/supply-chain.md)
+manifest and signing identity. For example, [v0.5.0](https://github.com/RS-Key/RS-Key/releases/tag/v0.5.0)
+ships firmware and verification files only. Its [verification guide](https://github.com/RS-Key/RS-Key/blob/v0.5.0/docs/supply-chain.md)
 also covers the older signature filename.
 
 The steps below apply to [standalone emulator packages](https://github.com/RS-Key/rsk-emu/releases).

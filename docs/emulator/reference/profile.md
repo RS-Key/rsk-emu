@@ -3,7 +3,7 @@
 
 # Profile format version 1
 
-Save a UTF-8 TOML file. The smallest valid profile is one line.
+Create a UTF-8 TOML file. To use all the defaults, save this single line.
 
 ```toml
 version = 1
@@ -82,17 +82,19 @@ and `pid = 0xf1d2` on separate lines.
 Manufacturer, product and serial must be nonempty and contain no control
 characters. Each must fit both 31 UTF-8 bytes and 30 UTF-16 code units.
 With `1050:0116` or `1050:0407`, the stock RS-Key strings can select the
-[YubiKey reader name](https://github.com/TheMaxMur/RS-Key/blob/develop/docs/protocol.md#usb-reader-name). Native follows
+[YubiKey reader name](https://docs.rskey.dev/protocol.html#usb-reader-name). Native follows
 the current firmware rule. In Picoem the selected firmware decides.
 The presence timeout limits the device's wait for a person. It is
 independent of the SDK timeout and the automatic response delay.
 
 ### Expose only FIDO
 
-Save this as `usb.toml`. To set up the same key in **Board & USB**,
+Save this as <a href="#usb-toml" data-example="usb-toml">usb.toml</a>. To set up the same key in **Board & USB**,
 leave **FIDO HID** selected and turn off **CCID** and **OTP HID**.
 Enter `FIDO test key` in **Product**, enable **Custom presence timeout**
 and set it to 15 seconds.
+
+<div id="usb-toml">
 
 ```toml
 version = 1
@@ -105,7 +107,14 @@ interfaces = ["fido"]
 timeout = 15
 ```
 
+</div>
+
+<details>
+<summary>FIDO-only USB configuration</summary>
+
 [![Only FIDO HID is enabled for FIDO test key, with a custom presence timeout of 15 seconds](../../images/emulator/usb-settings.png)](../../images/emulator/usb-settings.png)
+
+</details>
 
 ```sh
 rsk-emu profile validate usb.toml
@@ -174,10 +183,12 @@ entries here. Both use the FIDO HID interface.
 
 ## Provision several applets together
 
-Save the following as `apps.toml` to prepare a test key with
+Save the following as <a href="#apps-toml" data-example="apps-toml">apps.toml</a> to prepare a test key with
 independent PIV, OpenPGP and OATH credentials and one programmed
 HOTP slot. The repeated byte is a public test seed. Never enroll it
 with a service.
+
+<div id="apps-toml">
 
 ```toml
 version = 1
@@ -207,7 +218,14 @@ brightness = 50
 enabled = ["fido", "u2f", "piv", "openpgp", "oath", "otp"]
 ```
 
+</div>
+
+<details>
+<summary>Applications and LED settings</summary>
+
 [![Apps and LED with all six applications selected and idle brightness set to 50](../../images/emulator/app-led.png)](../../images/emulator/app-led.png)
+
+</details>
 
 Start without a USB consumer so the virtual keyboard cannot type into
 your desktop.

@@ -16,7 +16,7 @@ def checkout():
     graph = json.loads(subprocess.check_output([
         "cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target]))
     device, = [pkg for pkg in graph["packages"] if pkg["name"] == "rsk-device"]
-    if device["source"] != f"git+https://github.com/TheMaxMur/RS-Key?rev={commit}#{commit}":
+    if device["source"] != f"git+https://github.com/RS-Key/RS-Key?rev={commit}#{commit}":
         raise ValueError("use a pinned firmware checkout for release builds")
     return Path(device["manifest_path"]).parents[2]
 

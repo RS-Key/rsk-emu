@@ -3,11 +3,14 @@
 
 # Create a device profile
 
-Give a fresh key a known test PIN, choose which USB interfaces appear,
-or start with a particular firmware build. A **profile** is a TOML file
-that describes the starting point. Each key gets its own credentials
-and counters. To repeat a test with an **already registered** passkey,
-use a [snapshot](snapshots.md).
+Use a TOML profile to give each new key the same test PIN, USB interfaces
+or firmware build. Each key gets its own credentials and counters.
+To reuse an existing registration, start from a [snapshot](snapshots.md).
+
+For a first local run, [give Alice a test PIN](#give-alice-a-test-pin).
+In CI, validate the file before starting the job. The same file works
+with `rsk-emu start --profile FILE` and
+[`--rskey-profile FILE` in pytest](sdk/pytest.md#fixture-options).
 
 ## Keep a profile in the desktop library
 
@@ -16,7 +19,12 @@ profile or **Edit a copy** next to a built-in template. Enter a
 **Profile name** such as `trial`. The selection in **Board & USB**
 determines which board and interfaces a new key will use.
 
+<details>
+<summary>Board and interfaces in the trial profile</summary>
+
 [![Device profile named trial with RP2350-One and all three interfaces selected. Saved locally appears beside Done](../images/emulator/builder.png)](../images/emulator/builder.png)
+
+</details>
 
 Wait for **Saved locally**. You can also choose **Done** to finish a
 pending save. To check from a terminal, run `rsk-emu profile list`.
@@ -64,9 +72,9 @@ them on screen.
 
 ## Pick an example
 
-Choose a filename to jump to its TOML block. Copy the block into a
-plain text file with that name, then run the commands in the same
-directory. All values here are public test data.
+Choose a file and save it from its example. Run the commands in that
+directory. All values here are public test data. For tests that need
+different values, keep the [profile and inputs separate](#reuse-a-profile-with-different-values).
 
 | File | What you can test |
 | --- | --- |
@@ -83,8 +91,10 @@ automatic answers and recording options when you start the key.
 
 ## Give Alice a test PIN
 
-Use the editor or save the following as `pin.toml`.
+Use the editor or save the following as <a href="#pin-toml" data-example="pin-toml">pin.toml</a>.
 Both routes produce the same settings.
+
+<div id="pin-toml">
 
 ```toml
 version = 1
@@ -94,6 +104,8 @@ pin = "04829071"
 min_pin_length = 6
 always_uv = true
 ```
+
+</div>
 
 Keep the quotes. The leading zero belongs to the PIN. This key starts
 with an eight-digit Client PIN and a minimum length of six. With
@@ -111,14 +123,24 @@ accept a touch alone.
 3. Scroll down in the credentials list. Enable **Minimum PIN length**,
    set it to **6** and check **Always require user verification**.
 
+<details>
+<summary>A masked test PIN</summary>
+
 [![A masked FIDO Client PIN with From file clear and pin.toml as the export destination](../images/emulator/pin-fields.png)](../images/emulator/pin-fields.png)
+
+</details>
 
 Open **Review**. Check **Credentials** for **FIDO Client PIN**.
 The last two rows should say **Minimum 6** and **Always verify**.
 The warning below them reminds you that the exported file contains
 the test PIN.
 
+<details>
+<summary>PIN policy on the Review screen</summary>
+
 [![Review shows the FIDO Client PIN policy and warns that the file contains literal test values](../images/emulator/pin-preview.png)](../images/emulator/pin-preview.png)
+
+</details>
 
 Enter `pin.toml` in **Export to** and choose **Export .toml**.
 If you already created the file from the TOML block, use the folder
@@ -195,10 +217,17 @@ its own value. In **PINs & secrets**, check **From file** and enter
 `alice_pin`. That is the **entry name**. The path goes in **Secrets**
 back in the New key form.
 
+<details>
+<summary>A PIN read from a file</summary>
+
 [![FIDO Client PIN uses From file and the reference alice_pin. The profile is named shared](../images/emulator/pin-ref.png)](../images/emulator/pin-ref.png)
 
-Save the following as `shared.toml`. The PIN reference goes in the same
+</details>
+
+Save the following as <a href="#shared-toml" data-example="shared-toml">shared.toml</a>. The PIN reference goes in the same
 field as the inline value.
+
+<div id="shared-toml">
 
 ```toml
 version = 1
@@ -208,6 +237,8 @@ pin = { secret = "alice_pin" }
 min_pin_length = 6
 always_uv = true
 ```
+
+</div>
 
 Create a separate `secrets.toml` with this top-level entry.
 
@@ -232,7 +263,12 @@ when creating the device. If validation passes and startup says
 
 ## Fix a field before starting
 
+<details>
+<summary>Chip ID validation error</summary>
+
 [![The Board and USB tab flags wrong in Chip ID and asks for 16 hex digits](../images/emulator/bad-profile.png)](../images/emulator/bad-profile.png)
+
+</details>
 
 In **Board & USB**, typing `wrong` in **Chip ID** stops autosave.
 The editor shows the affected TOML field, `identity.chip_id`, below

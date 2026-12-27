@@ -3,14 +3,20 @@
 
 # Manage saved keys
 
-If you want to register a passkey today and sign in tomorrow, create a
-**saved key** before registration. In **New key**, enter `alice`, enable
-**State & build → Keep in library** and choose **Create and start**.
-Choose **Create** to leave the key stopped until you need it.
+To keep a passkey after stopping the emulator, create a **saved key**
+before registering it. In **New key**, enter `alice` and enable
+**State & build → Keep in library**. Choose **Create and start** to
+use the key now or **Create** to leave it stopped.
 
-In a terminal, `rsk-emu create alice` saves the key and `rsk-emu start alice`
-opens it. The similar-looking `rsk-emu start --name alice` gives a new
-session a name. With no store, its credentials disappear at stop.
+<div data-cases="What should survive the test?">
+
+| State | Command | When you stop | Use it for |
+| --- | --- | --- | --- |
+| Temporary | `rsk-emu start --name trial` | The key and its credentials disappear. | A [CI job](ci.md#a-reusable-shell-step) that registers its own credential on every run. |
+| Saved | `rsk-emu create alice` | Start it with `rsk-emu start alice`. The next session opens the same saved state. | A local test account you need again tomorrow. Select **Keep in library** before registering. |
+| Snapshot | `rsk-emu start --snapshot enrolled --name trial` | The disposable copy disappears. The [saved snapshot](snapshots.md) stays unchanged. | A sign-in test that starts with an existing registration. Keep the matching account on the server. |
+
+</div>
 
 [![Temporary keys lose changes at stop. Saved keys reopen by name or ID. Directory stores reopen by path.](../images/emulator/library.svg)](../images/emulator/library.svg)
 
@@ -28,17 +34,21 @@ rsk-emu stop alice
 rsk-emu list
 ```
 
-Open `rsk-emu` from the same shell. Click the connection count in the
-lower left, even if it reads **0 connected**, and choose **Library**.
-You can also open **Library** from the Workbench sidebar. Once all keys
-stop, **Focus** offers **Key library** only if you have saved keys.
-The connection count then opens just the list of saved keys.
+Open `rsk-emu` from the same shell. With a running key, open
+**Library** from the Workbench sidebar or the connection menu in
+the lower left. With only saved keys, choose **Key library** or
+**0 connected** in Focus. Both take you to the saved devices.
 
 Under **Devices**, click `alice` in the table. Check the ID below it.
 The sidebar shows one saved key and one temporary key. Closing the
 window leaves `trial` running.
 
+<details>
+<summary>Running and stopped keys in Library</summary>
+
 [![Library shows alice stopped and trial exporting. Selecting alice reveals its ID and Start button.](../images/emulator/library.png)](../images/emulator/library.png)
+
+</details>
 
 ```sh
 rsk-emu stop trial
@@ -195,16 +205,26 @@ separately. File hashes detect damage but cannot identify who made a copy.
    such as `alice.rsk` in **File**. Tick the confirmation box and
    choose **Export private copy**.
 2. On a fresh installation, run `rsk-emu import alice.rsk imported`.
-   If you already have a saved or running key, you can also use
-   **Library → Devices**. Enter the archive path in **File** and an
-   unused name such as `imported` in **Name**. Choose **Import**.
+   If a key is already running or saved, you can also open **Library →
+   Devices**. Enter the archive path in **File** and an unused name such
+   as `imported` in **Name**. Choose **Import**.
 3. Select `imported` and check its ID. It has a new library ID but
    shares the original USB identity. Disconnect the original before
    testing a sign-in with the copy.
 
+<details>
+<summary>Export confirmation for alice.rsk</summary>
+
 [![The export warning and confirmation for alice.rsk on a stopped key](../images/emulator/export-key.png)](../images/emulator/export-key.png)
 
+</details>
+
+<details>
+<summary>Importing alice.rsk under a new name</summary>
+
 [![The File field contains alice.rsk. Entering imported in Name enables Import](../images/emulator/import-key.png)](../images/emulator/import-key.png)
+
+</details>
 
 ```sh
 rsk-emu export alice --output alice.rsk

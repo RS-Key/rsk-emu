@@ -7,6 +7,11 @@
 application runs in a Linux VM, follow these instructions inside that VM.
 For an emulator running elsewhere, see [external USB](../external-usb.md).
 
+**Testing without USB?** Install the emulator in step 1, then
+[try the CLI](../cli/first-key.md). The [event test](../sdk/pytest.md#start-with-an-event)
+also works without the local USB/IP controller. Continue with step 2 for a browser,
+a smart card reader or an existing USB client.
+
 1. Choose a [Linux archive](#install-a-linux-archive), [build from source](#build-from-source)
    or [use Nix](#use-nix).
 2. [Set up USB/IP](#set-up-usbip) once so Linux can import the virtual key.
@@ -20,33 +25,30 @@ FIDO HID, while a smart card application uses PC/SC.
 
 ## Install a Linux archive
 
-Open [GitHub Releases](https://github.com/RS-Key/rsk-emu/releases) and look
-for `rsk-emu` under **Assets**. If the release only offers firmware and
-source code, as in [v0.5.0](https://github.com/TheMaxMur/RS-Key/releases/tag/v0.5.0),
-[build from a matching checkout](#build-from-source). The `.uf2` files
-are for physical boards.
+Open the [emulator releases](https://github.com/RS-Key/rsk-emu/releases).
+If there is no package for your system, [build from source](#build-from-source)
+or [use Nix](#use-nix) with flakes enabled.
 
-Run `uname -m` and choose the matching archive for a glibc system.
+For x86-64 and ARM64, the release includes a tarball, a DEB and an RPM.
+There is also an Arch package for x86-64. The steps below use the tarball.
 
-| Output | Archive |
+Run `uname -m`. Choose the matching archive for a glibc system and
+[verify the download](source.md#verify-a-release-package) before extracting it.
+
+| Output | Release archive |
 | --- | --- |
-| `x86_64` | `rsk-emu-x86_64-unknown-linux-gnu.tar.gz` |
-| `aarch64` | `rsk-emu-aarch64-unknown-linux-gnu.tar.gz` |
+| `x86_64` | `rsk-emu-vX.Y.Z-linux-x86_64.tar.gz` |
+| `aarch64` | `rsk-emu-vX.Y.Z-linux-aarch64.tar.gz` |
 
-In a clean directory containing the archive, calculate its checksum.
-
-```sh
-archive="rsk-emu-$(uname -m)-unknown-linux-gnu.tar.gz"
-sha256sum "$archive"
-```
-
-Compare it with the SHA-256 from the release or the person who built the
-archive. If it matches, install the executable for your user.
+Replace `X.Y.Z` with the version you downloaded. In a fresh directory
+containing that file, run the following.
 
 ```sh
-tar -xzf "$archive" rsk-emu
+archive="rsk-emu-vX.Y.Z-linux-$(uname -m).tar.gz"
+tar -xzf "$archive"
 install -Dm755 rsk-emu "$HOME/.local/bin/rsk-emu"
 export PATH="$HOME/.local/bin:$PATH"
+rsk-emu --version
 ```
 
 Keep `~/.local/bin` on your shell's PATH for future sessions.
@@ -65,19 +67,15 @@ the following packages in addition to Rust.
 sudo apt install git build-essential pkg-config libudev-dev libpcsclite-dev
 ```
 
-If you already have the source, start in the repository root.
-Otherwise clone the project.
+Open a terminal and clone the [rsk-emu repository](https://github.com/RS-Key/rsk-emu).
 
 ```sh
 git clone https://github.com/RS-Key/rsk-emu.git
 cd rsk-emu
 ```
 
-To include **Picoem**,
-[prepare the firmware images and boot ROM](source.md#include-picoem)
-before running Cargo.
-
-The explicit host target keeps the output path predictable.
+For Native, build for your host as follows. To boot firmware on an
+emulated RP2350, [build with Picoem](source.md#include-picoem) instead.
 
 ```sh
 host=$(rustc --print host-tuple)
@@ -91,11 +89,12 @@ that directory. Continue to [USB/IP setup](#set-up-usbip).
 
 ## Use Nix
 
-With flakes enabled, run `nix shell .#rsk-emu` in the checkout for a
-temporary shell. For a persistent installation, use
-`nix profile install .#rsk-emu` instead. The flake includes both backends
-and the button and touchscreen firmware. On NixOS use the flake and
-[configure the host](#nixos) in your system configuration.
+The [RS-Key flake](source.md#build-with-nix) provides both backends
+and firmware for both boards. To try the CLI in a temporary shell, run
+`nix shell github:RS-Key/RS-Key#rsk-emu`. To keep it on PATH, run
+`nix profile install github:RS-Key/RS-Key#rsk-emu`.
+
+On NixOS, [configure the host](#nixos) in your system configuration.
 
 ## Set up USB/IP
 
@@ -182,20 +181,30 @@ open its window.
 
 1. Run `rsk-emu` and open **Settings → USB/IP → Open**.
    **USB client detected** means the emulator found the USB/IP client and controller.
-2. Click **New key**. Enter `trial` as the **Key name**. Choose
+2. Select **New virtual key** in Focus, or **New key** on the toolbar. Enter `trial` as the **Key name**. Choose
    **RP2350-One** and **Native**. Turn off **Keep in library** under
    **State & build** for a temporary key.
 3. In **Input & USB**, leave **Confirm presence automatically** and
    **Export only (USB/IP)** off. Linux will import the device locally
    and you will answer each request yourself.
 
+<details>
+<summary>Input and USB options on Linux</summary>
+
 [![New virtual key on Linux. Input and USB options are off, and the footer shows trial, Native and Button-only.](../../images/emulator/linux-start.png)](../../images/emulator/linux-start.png)
+
+</details>
 
 Click **Start key**. In **Focus**, look for **Connected** and **Ready
 for requests**. If the key stays at **Starting** but appears in
 `usbip port`, [check access to both HID nodes](#fix-hid-access).
 
+<details>
+<summary>A connected Linux key in Focus</summary>
+
 [![Focus shows trial connected through USB/IP on Linux. The latest events are Ready, Connected and Listening.](../../images/emulator/linux-online.png)](../../images/emulator/linux-online.png)
+
+</details>
 
 Before a client opens the key, **Recent events** may contain only
 those three entries. Run a [FIDO capability check](../integrations.md#read-fido-capabilities)
@@ -245,7 +254,12 @@ Only your key's port should disappear. In this Linux ARM64 VM the local
 USB database said `unknown product`. The key still answered FIDO GetInfo,
 PIV SELECT (`9000`) and an OTP firmware query.
 
+<details>
+<summary>Linux port 00 and its interfaces</summary>
+
 [![Native on Linux ARM64 with port 00, FIDO, PIV and OTP results, followed by an empty port list after stop](../../images/emulator/linux-port.png)](../../images/emulator/linux-port.png)
+
+</details>
 
 ### Fix HID access
 
@@ -282,7 +296,7 @@ For PIV or OpenPGP, install the PC/SC service and a CCID driver.
 | Arch Linux | `sudo pacman -S --needed ccid` |
 | NixOS | Set `services.pcscd.enable = true;` and rebuild. |
 
-Check the [CCID reader list](https://github.com/TheMaxMur/RS-Key/blob/develop/docs/linux.md#the-ccid-drivers-reader-list-default-identity-only).
+Check the [CCID reader list](https://docs.rskey.dev/linux.html#the-ccid-drivers-reader-list-default-identity-only).
 If your driver omits `1209:f1d2`, the default key can appear in
 `usbip port` while PC/SC sees no reader.
 

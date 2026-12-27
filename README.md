@@ -191,7 +191,7 @@ cargo run --release --locked -- gui
 ```
 
 Add `target/release` to PATH for the CLI and SDK examples. This build runs
-**Native**, which executes the Rust applets from [RS-Key](https://github.com/TheMaxMur/RS-Key)
+**Native**, which executes the Rust applets from [RS-Key](https://github.com/RS-Key/RS-Key)
 on your CPU. Both button and touchscreen boards work in Native.
 
 ### When to use Picoem

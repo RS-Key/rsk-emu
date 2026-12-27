@@ -3,30 +3,33 @@
 
 # Build from source
 
-<a id="build-the-application"></a>Build `rsk-emu` once for your computer.
-The same executable opens the desktop with no arguments and runs CLI
-commands from a terminal. A plain Cargo build runs **Native** with
-either a button or a touchscreen.
+<a id="build-the-application"></a>To test a sign-in on your computer,
+build **Native**. It runs the applets on your CPU. One executable opens
+the desktop and handles CLI commands. You can check it before installing
+a USB/IP driver.
 
-Already have the emulator and want to try a different firmware revision
-or Cargo feature? [Build the device from a profile](../builds.md).
-`rsk-emu build` puts the variant in the device cache and leaves the
-installed application in place.
+Build the application from [rsk-emu](https://github.com/RS-Key/rsk-emu).
+Cargo fetches the pinned RS-Key firmware sources. If you already have
+the app and want to test firmware changes, [build a device profile](../builds.md)
+without rebuilding the desktop.
+
+For a CI worker, [verify the package away from the checkout](#test-away-from-the-checkout)
+under the job account. Run the Native probe first and the Picoem probe
+if you need the [two-backend job](../ci.md#run-both-backends). That job
+also needs the [pytest plugin](../sdk/pytest.md#install-the-plugin).
 
 ## Choose what to include
 
-| What you want to run | What to prepare before the host build |
+| What you want to test | How to build it |
 | --- | --- |
-| Native only | [Host tools](#prepare-the-checkout), then [Cargo](#build-with-cargo) |
-| Native and Picoem with a button | [Boot ROM](#get-the-matching-boot-rom) and [button ELF](#build-the-board-images) |
-| Native and Picoem with both boards | [Boot ROM and both firmware images](#include-picoem) |
+| Applets, desktop and CLI | [Prepare the host](#prepare-the-checkout), then [build with Cargo](#build-with-cargo) |
+| The firmware, boot ROM and peripherals | [Include Picoem](#include-picoem) with `cargo emu` |
+| Both boards on Linux or macOS with Nix | [Build the pinned emulator and firmware](#build-with-nix) |
+| The app with uncommitted firmware changes | [Use two checkouts](#use-two-checkouts) |
+| A custom ELF for one or both boards | [Supply your own images](#custom-images) |
+| A display UF2 in a browser | [Build the web page](../web.md) with `cargo emu web` |
 
-[![RS-Key sources and optional Picoem inputs flow through the host Cargo build into one emulator executable](../../images/emulator/compile.svg)](../../images/emulator/compile.svg)
-
-Native runs the Rust applets on your computer. Picoem boots the firmware
-on a simulated RP2350. Both use the same desktop and CLI.
-[Compare the two backends](../backends.md) or
-[build the full package with Nix](#build-with-nix) on Linux or macOS.
+[![Cargo builds rsk-emu from the emulator and pinned firmware sources. Picoem also needs a boot ROM and board images.](../../images/emulator/compile.svg)](../../images/emulator/compile.svg)
 
 ## Prepare the checkout
 
@@ -45,27 +48,18 @@ On Debian and Ubuntu, install the host dependencies with this command.
 sudo apt install git build-essential pkg-config libudev-dev libpcsclite-dev
 ```
 
-If you already have the repository, open its root directory. Otherwise
-clone it and select the revision that contains this guide.
+Open a terminal in your `rsk-emu` checkout or clone it first.
 
 ```sh
 git clone https://github.com/RS-Key/rsk-emu.git
 cd rsk-emu
 ```
 
-The emulator fetches a pinned firmware revision and packages the device
-sources for later builds. Cargo fetches dependencies on the
-first build. You can compile and [test the executable](#test-away-from-the-checkout)
-before installing a USB/IP client.
-
 ## Build with Cargo
 
-For Picoem, [set the image paths](#include-picoem) first and return here
-in the same terminal. For Native alone, start in a fresh terminal without
-those variables.
-
-Cargo builds for the host by default. An explicit target also works.
-The commands below name it to make the output directory predictable.
+For Native, `cargo build --release --locked` puts the executable in
+`target/release`. The examples below also put it on PATH for this shell.
+They specify the host target so separate builds can share a target directory.
 
 ### Linux and macOS
 
@@ -93,49 +87,205 @@ The PATH change lasts for this terminal session. Continue to
 
 ## Include Picoem
 
-The builder uses a single pinned firmware revision to build both board images.
-It checks the boot ROM from the pinned Picoem checkout, and records the
-application revision, firmware revision and hashes in `target/rsk-emu/build.json`.
+For a button and a touchscreen with both backends, run `cargo emu`
+in `rsk-emu`. To build on two machines or check each step separately,
+use the three commands below instead.
 
-### Get the matching boot ROM
-
-`cargo emu host` reads the ROM from the locked Picoem source. No separate
-download is needed. The license and ROM checksum travel with the build.
-
-### Build the board images
-
-Install the Rust `thumbv8m.main-none-eabihf` target, Arm GNU Toolchain
-with GCC, objcopy and nm, flip-link, rust-lld and picotool. Keep them on PATH.
-Use Rust 1.99.1 to match the board layout checks.
+Install the Rust target `thumbv8m.main-none-eabihf`, Arm GNU Toolchain
+(GCC, objcopy and nm), flip-link, rust-lld and picotool. Keep them on PATH.
+The firmware layout checks use Rust 1.99.1.
 
 ```sh
 cargo emu doctor
 cargo emu images
-```
-
-The button board and display board both use combined TrustZone images.
-If you are building only the desktop, copy the complete `target/rsk-emu/images`
-directory from a machine that ran these commands with the same firmware pin.
-It must contain `button.elf`, `display.elf` and `inputs.json`.
-
-### Embed the files
-
-```sh
 cargo emu host
 ```
 
-Run `target/rsk-emu/rsk-emu` (or `.exe` on Windows). Run `doctor --export-only`
-to check the embedded resources. To build everything in one go, run `cargo emu`.
-For a custom image see the [manual variables](../../../README.md#building-from-source).
-To test a checkout with uncommitted changes see [local development](../../../CONTRIBUTING.md#work-with-a-second-checkout).
+The second command builds both combined TrustZone images from the
+pinned firmware. For a host-only machine, copy the complete
+`target/rsk-emu/images` directory from a build with the same pins.
+Keep `button.elf`, `display.elf` and `inputs.json` together.
+Run just `cargo emu host` on that machine.
+
+The host step checks the images and the boot ROM from the locked Picoem
+source. It records the revisions and hashes in `target/rsk-emu/build.json`.
+Keep the licenses with the package. Run the new executable from
+`target/rsk-emu`, including the `.exe` suffix on Windows.
+
+```sh
+./target/rsk-emu/rsk-emu doctor --export-only --json
+```
+
+On Windows use `.\target\rsk-emu\rsk-emu.exe doctor --export-only --json`. Expect
+`native`, `picoem`, `display_image` and `bootrom` to be true. Next,
+[test the executable](#test-away-from-the-checkout).
+
+## Use two checkouts
+
+To compile the desktop against local changes in the firmware crates,
+place [RS-Key](https://github.com/RS-Key/RS-Key) beside `rsk-emu`.
+Run these commands from `rsk-emu` with Cargo 1.97 or later.
+
+```sh
+cargo emu local
+cargo build --config .cargo/local-rs-key.toml --release --workspace --locked
+```
+
+The local build uses `target/local/Cargo.lock`. Run `cargo emu local`
+again when dependencies change. To return to the pinned firmware, run
+`cargo build --release --locked` without the extra config.
+See [other directory layouts](https://github.com/RS-Key/rsk-emu/blob/main/CONTRIBUTING.md#work-with-a-second-checkout)
+or [run the firmware suites](https://docs.rskey.dev/testing.html#test-a-local-firmware-checkout).
+
+## Custom images
+
+To boot an ELF once, use [`--image`](../builds.md#pin-the-result)
+with an emulator that has the boot ROM. To embed your own images in the
+executable, set these absolute paths before building `rsk-emu`.
+Rebuild when you change a file or path.
+
+| Variable | File | Field in `rsk-emu doctor` |
+| --- | --- | --- |
+| `RSK_EMU_ROM` | RP2350 boot ROM shared by both boards | `bootrom` |
+| `RSK_EMU_ELF` | Combined button firmware | `picoem` |
+| `RSK_EMU_DISPLAY_ELF` | Combined touchscreen firmware | `display_image` |
+
+### Get the matching boot ROM
+
+In `rsk-emu`, look up `rp2350-emu` under `[workspace.dependencies]` in
+[Cargo.toml](https://github.com/RS-Key/rsk-emu/blob/main/Cargo.toml).
+Use its `rev` for the second command if it differs from this example.
+
+```sh
+git clone --no-checkout https://github.com/RS-Key/picoem.git target/picoem
+git -C target/picoem checkout --detach bf7a66e6ed2ae3bc04dd06aaa8acdb40505bf6ed
+```
+
+Compare the calculated SHA-256 with the value in the sibling
+`.sha256` file. Stop if they differ. Keep `LICENSE.TXT` with the ROM
+when preparing a package.
+
+**Linux and macOS**
+
+```sh
+rom="$PWD/target/picoem/roms/rp2350/bootrom-combined.bin"
+shasum -a 256 "$rom"
+cat "$rom.sha256"
+```
+
+On Linux you can also use `sha256sum "$rom"`.
+
+**Windows PowerShell**
+
+```powershell
+$rom = "$PWD\target\picoem\roms\rp2350\bootrom-combined.bin"
+Get-FileHash $rom -Algorithm SHA256
+Get-Content "$rom.sha256"
+```
+
+### Build the board images
+
+For the pinned firmware, run `cargo emu images` in `rsk-emu`. To build
+your own version, start a separate shell in the [RS-Key firmware repository](https://github.com/RS-Key/RS-Key).
+On Linux or macOS, use the [firmware development shell](https://docs.rskey.dev/build.html) to build both boards.
+
+```sh
+nix develop
+RSK_TZ_OUT="$PWD/target/emu-button" bash scripts/build.sh
+FLASH_SIZE=16M LED_KIND=none RSK_TZ_OUT="$PWD/target/emu-display" \
+  bash scripts/build.sh --features display
+```
+
+Keep the two builds separate. Each produces a combined TrustZone ELF.
+Return to the `rsk-emu` terminal and use the absolute paths to the files
+you built in place of the defaults below. On Windows, copy the files to
+the host first.
+
+| Board | Default path in `rsk-emu` | Custom path in `RS-Key` |
+| --- | --- | --- |
+| Button | `target/rsk-emu/images/button.elf` | `target/emu-button/combined.elf` |
+| Touchscreen | `target/rsk-emu/images/display.elf` | `target/emu-display/combined.elf` |
+
+Keep test images built with `no-touch` separate. They can approve
+registration before you press the button. [Check manual presence](../backends.md#check-a-button-build-before-testing-refusal)
+before testing refusal.
+
+### Embed the files
+
+Use the terminal where you checked the ROM. For a button-only Picoem
+build, omit the last line. Clear any previous display path with
+`unset RSK_EMU_DISPLAY_ELF` in Bash or
+`$env:RSK_EMU_DISPLAY_ELF = $null` in PowerShell.
+
+**Linux and macOS**
+
+```sh
+export RSK_EMU_ROM="$rom"
+export RSK_EMU_ELF="$PWD/target/rsk-emu/images/button.elf"
+export RSK_EMU_DISPLAY_ELF="$PWD/target/rsk-emu/images/display.elf"
+```
+
+**Windows PowerShell**
+
+```powershell
+$env:RSK_EMU_ROM = $rom
+$env:RSK_EMU_ELF = "$PWD\target\rsk-emu\images\button.elf"
+$env:RSK_EMU_DISPLAY_ELF = "$PWD\target\rsk-emu\images\display.elf"
+```
+
+Now [build with Cargo](#build-with-cargo) in that terminal.
+Use `cargo build` directly for custom images. The `cargo emu host`
+command checks the images against `inputs.json` from `cargo emu images`.
 
 ## Build with Nix
 
-From a compatible **firmware checkout**, `nix build .#rsk-emu` combines
-its current firmware with the emulator pinned by that checkout. The resulting
-executable references the Nix store. Keep the result on the build machine.
+On Linux or macOS, enable flakes and run the following in a directory
+where Nix can create `result`. The [RS-Key flake](https://github.com/RS-Key/RS-Key/blob/main/flake.nix)
+fetches its pinned `rsk-emu` revision and supplies both firmware images
+and the matching boot ROM.
+
+```sh
+nix build github:RS-Key/RS-Key#rsk-emu
+export PATH="$PWD/result/bin:$PATH"
+rsk-emu --version
+```
+
+The executable in `result/bin` and the [macOS app bundle](macos.md#use-nix)
+refer to the Nix store. Keep the build result on that machine.
+
+## Verify a release package
+
+For a package from [rsk-emu releases](https://github.com/RS-Key/rsk-emu/releases),
+download `SHA256SUMS`, `SHA256SUMS.sigstore.json` and
+`rsk-emu-vX.Y.Z.intoto.jsonl` from the same release into the package
+directory. Use a checkout of the matching emulator tag that you have
+verified against a trusted maintainer key. Install Python 3.11 or later,
+cosign and the GitHub CLI.
+
+Run this from that checkout. Substitute the numeric version, the full
+**emulator** commit and the path to the downloaded package.
+
+```sh
+python3 packaging/release.py --version X.Y.Z --revision COMMIT verify-download PATH
+```
+
+The verifier checks the signing identity, tag, package digest and
+provenance against the emulator commit. Stop on any failure. The
+[emulator release guide](https://github.com/RS-Key/rsk-emu/blob/main/docs/supply-chain.md)
+explains how the build records the firmware and Picoem revisions.
+
+The OS may warn about the publisher. These packages have no RPM or
+Arch signing key, Apple notarization or Windows Authenticode signature.
+
+To check the installed build, open the platform’s CycloneDX SBOM.
+Run `rsk-emu doctor --json --export-only` and compare `source_hash`
+and `worker_hash` with `rs-key:source_sha256` and `rs-key:worker_sha256`
+for that platform. These are digests of embedded archives. Packaging can
+change the digests across platforms.
 
 ## Package the executable
+
+Run the packaging helpers from the root of `rsk-emu`.
 
 **Linux.** For a portable archive, set all three image variables in a
 shell with the distribution's Rust toolchain, binutils and the host
@@ -215,7 +365,8 @@ rsk-emu status probe
 rsk-emu stop probe
 ```
 
-**Picoem button.** Repeat with the embedded button firmware.
+**Picoem button.** If the build includes Picoem, repeat with the
+embedded button firmware.
 
 ```sh
 rsk-emu doctor --backend picoem --export-only
@@ -252,7 +403,7 @@ the host instructions for [Linux](linux.md), [macOS](macos.md) or
 
 | Symptom | What to check |
 | --- | --- |
-| Cargo targets `thumbv8m` or requests TrustZone link inputs | Run the [host build](#build-with-cargo) with both `--manifest-path` and `--target`. |
+| Cargo targets `thumbv8m` or requests TrustZone link inputs | Run Cargo from the `rsk-emu` root. Check `CARGO_BUILD_TARGET` and specify your [host target](#build-with-cargo). |
 | `read firmware resource` during compilation | Check that each exported path is absolute and points to a readable file. Unset unused variables. An empty string still counts as a path. |
 | `no bundled firmware` | Check which executable runs, then check the ELF for the selected board. The touchscreen needs its own image. |
 | A board starts with `--export-only` but local attachment fails | Check `host` in `doctor` and the USB/IP client and permissions for your OS. |

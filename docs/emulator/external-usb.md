@@ -3,11 +3,16 @@
 
 # Give USB to another host or VM
 
-<a id="give-usb-to-another-consumer"></a>Run the application where you normally run it. If that is the machine
-running the emulator, use [local attachment](connections.md). For an
-existing VM or a separate test host, keep the emulator and its controls
-on your workstation and move the **USB connection**. Your project stays
-in its own checkout.
+<a id="give-usb-to-another-consumer"></a>Keep the emulator and its
+controls on your workstation. Connect the virtual USB device to the VM
+or test host where your application runs. If both run on the same
+machine, use [local attachment](connections.md).
+
+For an automated run, start the key on the host first. Wait for
+`listening`, attach the client, then wait for `usb` on the export.
+Look for the HID path or reader **inside the guest** before starting
+the test there. An external connection leaves `ready` false on the
+host. [Compare the three connection states](connections.md).
 
 | Where the application runs | How it gets USB | Who disconnects it |
 | --- | --- | --- |

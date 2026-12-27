@@ -3,17 +3,21 @@
 
 # Protocol and firmware tests
 
-The integration suites live in [RS-Key](https://github.com/TheMaxMur/RS-Key).
-Run the commands below from the firmware checkout. Place `rsk-emu`
-beside it or set `RSK_EMU_SOURCE` to the emulator directory. The wrapper
-checks that the real firmware dependencies come from your checkout.
+Use `rsk-emu raw` to send CTAP commands or smart card APDUs directly
+to a foreground server. The same client can test Native and a firmware
+image without a USB/IP driver. To check OS discovery, use a
+[managed USB key](overview.md).
 
+For an existing test that discovers USB devices, [run the test
+unchanged](existing-tests.md). For a [CI smoke test](ci.md) of both
+backends without a USB client, use the marker job. Choose the socket
+tests below when your client needs to send protocol messages directly.
 
-If the question is “did my application see the key?”, start with
-[a managed USB key](overview.md). To send a CTAP command or a smart
-card APDU directly, start a foreground server with `rsk-emu raw`.
-You can run the same client against Native and a firmware image without
-installing a USB/IP driver.
+Run the integration suites from [RS-Key](https://github.com/RS-Key/RS-Key).
+For the socket tests, install [rsk-emu](overview.md#start-here).
+For tests that compile the emulator, `nix develop` supplies the pinned
+source. To use local app changes, place [rsk-emu](https://github.com/RS-Key/rsk-emu)
+beside `RS-Key` or [set `RSK_EMU_SOURCE`](https://docs.rskey.dev/testing.html#test-a-local-firmware-checkout).
 
 [![Applications use the OS USB stack. The repository test wrapper speaks CTAPHID or CCID over TCP. Recording commands use a separate control connection.](../images/emulator/raw-routes.svg)](../images/emulator/raw-routes.svg)
 
@@ -54,7 +58,12 @@ python tests/emu.py tests/11_fido_makecredential.py
 python tests/emu.py tests/34_openpgp_rsa.py
 ```
 
+<details>
+<summary>Results of the three Native runs</summary>
+
 [![Selected output from the three Native runs. GetInfo, credential creation and an OpenPGP signature check each finish with PASS.](../images/emulator/raw-checks.png)](../images/emulator/raw-checks.png)
+
+</details>
 
 | Test | What a pass tells you |
 | --- | --- |
@@ -188,7 +197,7 @@ export HOST_TARGET=$(rustc --print host-tuple)
 
 This covers USB enumeration, third-party FIDO clients, PC/SC and OTP
 keyboard reports. A visible HID device with a missing PC/SC reader
-can indicate a missing libccid device entry. See [Linux setup](https://github.com/TheMaxMur/RS-Key/blob/develop/docs/linux.md).
+can indicate a missing libccid device entry. See [Linux setup](https://docs.rskey.dev/linux.html).
 
 ### Import a raw key on Linux
 
@@ -263,7 +272,7 @@ from the second terminal. A failure before that message points to the
 server, the image or its files. If only OpenPGP fails, check the CCID
 address and try again with a fresh store.
 
-The [picoem fork](https://github.com/TheMaxMur/picoem) supplies the RP2350
+The [picoem fork](https://github.com/RS-Key/picoem) supplies the RP2350
 cores and bus. The model executes the Secure and Non-secure firmware
 through the A4 boot ROM. Keep the pinned checkout available for its
 `roms/rp2350` directory, or pass `--rom` with an explicit ROM path.
@@ -310,7 +319,7 @@ python scripts/emu/scripts/image_assurance.py \
 
 Use `--only upgrade` with `--release-image` and the partitioned
 v0.4.11 no-touch ELF to test persistence across versions. See
-[the firmware test matrix](https://github.com/TheMaxMur/RS-Key/blob/develop/docs/testing.md#without-a-board--the-emulator)
+[the firmware test matrix](https://docs.rskey.dev/testing.html#without-a-board--the-emulator)
 for diagnostic images, operation groups and CI coverage.
 
 ### Inspection socket

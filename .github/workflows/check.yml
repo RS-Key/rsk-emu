@@ -25,6 +25,10 @@ jobs:
       - run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy
       - run: cargo build --release --locked
       - run: cargo check --locked -p rsk-native --features strict-up
+      - if: runner.os == 'Windows'
+        run: |
+          rustup target add aarch64-pc-windows-msvc
+          cargo check --locked --tests --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
       - run: cargo fmt --all --check
       - run: cargo fmt --manifest-path bundle/Cargo.toml --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -37,6 +41,8 @@ jobs:
           python3 -m venv target/pytest
           target/pytest/bin/pip install pytest
           target/pytest/bin/python -m pytest -q tests
+          RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
+          cargo clippy --locked --all-targets --features fido-conformance -- -D warnings
           cargo test --locked --features security-trace
           cargo test --locked --features fido-conformance
           cargo clippy --locked --all-targets --features largeblob-ext -- -D warnings
@@ -66,7 +72,11 @@ jobs:
           git diff --exit-code -- Cargo.lock web/Cargo.lock
 
   board:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -78,8 +88,10 @@ jobs:
           node-version: 24
       - name: Build and verify board images
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libudev-dev libpcsclite-dev
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update
+            sudo apt-get install -y libudev-dev libpcsclite-dev
+          fi
           rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
           src=$(python3 packaging/firmware.py)
           nix develop "$src" --no-write-lock-file -c cargo emu images
@@ -87,7 +99,43 @@ jobs:
           cargo emu host
           python3 packaging/smoke.py target/rsk-emu/rsk-emu --version 0.0.0-dev --revision "$GITHUB_SHA"
           RSK_EMU_ELF="$PWD/target/rsk-emu/images/button.elf" cargo test --locked --test owner -- --ignored --exact picoem_bootsel_replaces_the_device_on_the_same_export
+      - name: Check USB export without a driver
+        env:
+          RSK_EMU_MACUSBIP: ${{ runner.temp }}/absent
+        run: |
+          export PATH="$PWD/target/rsk-emu:$PATH"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            rsk-emu doctor | grep -q RSK_EMU_MACUSBIP
+          fi
+          for backend in native picoem; do
+            ready="$RUNNER_TEMP/$backend.ready"
+            rsk-emu serve --backend "$backend" --export-only --name ci > "$ready" &
+            pid=$!
+            trap 'kill "$pid"' EXIT
+            for _ in {1..60}; do
+              if [[ -s "$ready" ]]; then break; fi
+              kill -0 "$pid"
+              sleep 1
+            done
+            test -s "$ready"
+            rsk-emu status --name ci > "$RUNNER_TEMP/status.json"
+            jq -e --arg b "$backend" '.listening and .backend == $b and .host == false' "$RUNNER_TEMP/status.json"
+            kill "$pid"
+            wait "$pid"
+            trap - EXIT
+          done
+
+      - name: Audit the pinned application, builder and web dependencies
+        if: runner.os == 'Linux'
+        run: |
+          src=$(python3 packaging/firmware.py)
+          nix develop "$src" --no-write-lock-file -c bash -ec '
+            cargo audit
+            cargo audit --file bundle/Cargo.lock
+            cargo audit --file web/Cargo.lock
+          '
       - name: Test the page and boot an actual UF2
+        if: runner.os == 'Linux'
         run: |
           cargo fmt --manifest-path web/Cargo.toml --check
           cargo clippy --locked --manifest-path web/Cargo.toml --all-targets -- -D warnings
@@ -101,12 +149,14 @@ jobs:
           PATH="$binaryen/bin:$PATH" cargo emu web
           node web/test/boot.mjs target/web target/display.uf2
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: runner.os == 'Linux'
         with:
           repository: RS-Key/demo
           ref: bcdb1a9b6f0fc44d34c301528791e8721a762c3b
           path: target/playground
           persist-credentials: false
       - name: Check Playground bindings, CTAP trace, PRF and largeBlob
+        if: runner.os == 'Linux'
         run: |
           cp target/web/{rsk_emu.js,rsk_emu_bg.wasm,bootrom.bin} target/playground/src/wasm/
           (
@@ -118,6 +168,7 @@ jobs:
           )
           node web/test/boot.mjs target/web target/display.uf2 target/playground
       - name: Compare USB descriptors with local firmware changes and after rollback
+        if: runner.os == 'Linux'
         run: |
           src=$(python3 packaging/firmware.py)
           nix develop "$src" --no-write-lock-file -c python3 scripts/check_local.py "$src"

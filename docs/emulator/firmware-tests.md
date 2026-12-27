@@ -3,23 +3,29 @@
 
 # Check a specific firmware build
 
-A build can advertise an algorithm, issue a credential for it and still
-fail when the application checks the signature. This exercise runs the
-same registration and sign-in checks against a Native worker and a
-Picoem firmware image. It uses two build IDs so you can repeat a failure
-without guessing which features were active.
+Run the same registration and sign-in against a Native worker and a
+Picoem firmware image. Verify the signature in the application even if
+the key advertises the algorithm and creates a credential. Save both
+build IDs so you can repeat a failure with the same features.
 
 For a browser or a smart card application, use [an imported key](integrations.md).
 For a specific ELF or a direct command, use the [protocol harness](protocol-tests.md).
 The [bootloader tests](#virtual-bootloader-and-mass-storage) need an isolated
 Linux guest.
 
+Before testing a custom build in CI, [run the same case on both
+bundled backends](ci.md#run-both-backends). Keep that report for
+comparison. For a firmware-only run, pass `--rskey-backend picoem` and
+`--rskey-image FILE` to [pytest](sdk/pytest.md#fixture-options). The
+two-backend report check expects two recordings, so use the individual
+test result for a single image.
+
 ## Attestation profiles
 
-Start with a button board. The example uses a private USB/IP client on
-loopback and disposable keys. You need the RS-Key checkout and `rsk-emu`
-on your path. The development shell supplies the build tools and Python
-dependencies. No host USB import or physical key is involved.
+Open the [RS-Key firmware repository](https://github.com/RS-Key/RS-Key)
+with [rsk-emu](overview.md#start-here) on PATH. The example uses a button
+board, disposable keys and a private USB/IP client on loopback. You can
+leave the host USB driver off.
 
 [![Build a worker and an ELF from one profile. For each build read GetInfo, then register and sign in on a fresh key. An Ed25519 credential uses a separate ES256 registration signer.](../images/emulator/attestation-flow.svg)](../images/emulator/attestation-flow.svg)
 
@@ -56,9 +62,10 @@ dependencies are already available, you can add `--offline` to both
 
 ### Check the advertised list, registration and login
 
-Save the script as `target/check_attestation.py`. In the same shell,
-add the checkout's SDK, host tools and test client to the Python search
-path. Keep the entries set by the development shell.
+Save the script as `target/check_attestation.py`. The development shell
+provides the [Python SDK](sdk/python.md) and [rsk](https://github.com/RS-Key/rsk-cli).
+Add `tests/compat` to the Python search path so the script can import
+the test client from the firmware repository.
 
 <details id="check-attestation-py">
 <summary><code>check_attestation.py</code> — verify the algorithms and signed responses on both builds</summary>
@@ -122,7 +129,7 @@ if __name__ == "__main__":
 
 ```sh
 export PYTHONPATH="tests/compat:${PYTHONPATH:-}"
-nix develop -c python target/check_attestation.py target/attestation-builds.json
+python target/check_attestation.py target/attestation-builds.json
 ```
 
 The script reads `GetInfo`
@@ -131,7 +138,12 @@ a fresh key from the same build. The RP checks the registration statement,
 keeps the public key and verifies the next assertion with it. The script
 runs Native first, then Picoem.
 
+<details>
+<summary>Registration results by algorithm</summary>
+
 [![Native lists twelve algorithms. All eleven registration and login pairs pass, including the final request without attestation.](../images/emulator/attestation-rows.png)](../images/emulator/attestation-rows.png)
+
+</details>
 
 On this checkout each backend returned 12 advertised algorithms and 11
 test rows. The runner selected ten distinct algorithms, skipped `-35`
@@ -167,14 +179,14 @@ whether the RP trusts a certificate issuer.
 ```
 
 If the columns differ, check the selected backend, build ID and enabled
-features first. Compare with the [FIDO guide](https://github.com/TheMaxMur/RS-Key/blob/develop/docs/guides/fido2.md) and
-[attestation policy](https://github.com/TheMaxMur/RS-Key/blob/develop/docs/guides/attestation.md). A rejected registration
+features first. Compare with the [FIDO guide](https://docs.rskey.dev/guides/fido2.html) and
+[attestation policy](https://docs.rskey.dev/guides/attestation.html). A rejected registration
 can leave a credential on the key. Use fresh storage for each trial.
 
 For a matching touchscreen build, pass `--display` to the individual
 runner for confirmation or `--display-uv` for verification on the device.
 Run them separately. For issued statements, follow the
-[enterprise enrollment instructions](https://github.com/TheMaxMur/RS-Key/blob/develop/docs/guides/attestation.md#enroll-a-post-quantum-enterprise-key).
+[enterprise enrollment instructions](https://docs.rskey.dev/guides/attestation.html#enroll-a-post-quantum-enterprise-key).
 The extended test transport requires explicit support on both sides.
 
 ## Virtual bootloader and mass storage
@@ -182,7 +194,7 @@ The extended test transport requires explicit support on both sides.
 Use the [isolated USB suites](protocol-tests.md#picoboot-through-usbip)
 to exercise PICOBOOT and MSC. Check the guest inventory before issuing
 commands. The guest must see only the virtual target. Preserve the
-combined ELF and test logs for comparison. [Testing](https://github.com/TheMaxMur/RS-Key/blob/develop/docs/testing.md)
+combined ELF and test logs for comparison. [Testing](https://docs.rskey.dev/testing.html)
 explains where these checks fit alongside host and board tests.
 
 ### Verify the fixture before writing
