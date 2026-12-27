@@ -545,6 +545,32 @@ fn workspace(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, keys: boo
         d.tab = Tab::Events;
     }
 }
+fn error_notice(ui: &mut Ui, area: Rect, message: &str) -> f32 {
+    let banner = cell(area, 0., area.width() - 85.);
+    if ui.visuals().dark_mode {
+        warning(ui, row(banner, 0., 32.), message);
+        return 32.;
+    }
+    let text = inset(banner, 12.);
+    let color = tone(ui, BAD);
+    let mut job = egui::text::LayoutJob::simple(message.to_owned(), small(), color, text.width());
+    job.wrap.max_rows = 4;
+    let galley = ui.painter().layout_job(job);
+    let height = (galley.size().y + 14.).max(32.);
+    fill(ui, row(area, 0., height), RED_LINE);
+    if galley.elided {
+        ui.interact(
+            row(banner, 0., height),
+            ui.next_auto_id(),
+            egui::Sense::hover(),
+        )
+        .on_hover_text(message);
+    }
+    let pos = text.min + vec2(0., (height - galley.size().y) * 0.5);
+    ui.painter().galley(pos, galley, color);
+    height
+}
+
 pub(super) fn notices(ui: &mut Ui, d: &mut Device, mut area: Rect) -> Rect {
     if !d.message.is_empty() || d.fault.is_some() {
         let message = if d.message.is_empty() {
@@ -552,23 +578,13 @@ pub(super) fn notices(ui: &mut Ui, d: &mut Device, mut area: Rect) -> Rect {
         } else {
             &d.message
         };
-        warning(
-            ui,
-            cell(row(area, 0., 32.), 0., area.width() - 85.),
-            message,
-        );
-        if button(
-            ui,
-            tail(inset(row(area, 2., 28.), 8.), 72.),
-            "Dismiss",
-            Icon::None,
-        )
-        .clicked()
-        {
+        let height = error_notice(ui, area, message);
+        let dismiss = row(area, (height - 28.) * 0.5, 28.);
+        if button(ui, tail(inset(dismiss, 8.), 72.), "Dismiss", Icon::None).clicked() {
             d.message.clear();
             d.fault = None;
         }
-        area = below(area, 32.);
+        area = below(area, height);
     }
     let series = &d.status["series"];
     let mut tasks = Vec::new();

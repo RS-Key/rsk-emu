@@ -117,8 +117,10 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     let (left, right) = layout(r);
     let short = right.height() < 595.;
     let panel = d.status["panel"] == true;
-    let waiting = d.state() == State::Waiting;
-    let rom = d.active() && d.status["bootloader"] == true;
+    let state = d.state();
+    let waiting = state == State::Waiting;
+    let unavailable = state == State::Unavailable && !ui.visuals().dark_mode;
+    let rom = !unavailable && d.active() && d.status["bootloader"] == true;
     if !rom && d.status["panel"].is_null() {
         workspace::gestures(ui, d, row(left, 0., 180.));
         metadata::summary(ui, d, below(left, 180.));
@@ -176,12 +178,15 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     let gap = if short { 14. } else { 29. };
     let section = workspace::notices(ui, d, below(right, y + 55. + gap));
     line(ui, row(section, 0., 1.));
-    let (title, context, symbol) = if !d.active() {
-        (
-            "Key unavailable",
-            "Check the key settings or select another key.",
-            Icon::Alert,
-        )
+    let (title, context, symbol) = if unavailable || !d.active() {
+        let hint = if !d.active() {
+            "Check the key settings or select another key."
+        } else if session::enabled(&d.status, "power-cycle") {
+            "Choose Restart from the Key actions menu (…)."
+        } else {
+            "Inspect events to see what happened."
+        };
+        ("Key unavailable", hint, Icon::Alert)
     } else if rom {
         ("BOOTSEL", "PICOBOOT and USB mass storage", Icon::Usb)
     } else if waiting && !d.board.accepts_input() {
@@ -230,7 +235,9 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
         ui,
         msg.left_center() + vec2(10., 0.),
         symbol,
-        if rom || waiting || symbol == Icon::Alert {
+        if unavailable {
+            BAD
+        } else if rom || waiting || symbol == Icon::Alert {
             AMBER
         } else {
             GOOD

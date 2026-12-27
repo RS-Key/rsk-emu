@@ -78,3 +78,32 @@ fn macusbip_selection_survives_reopen_and_rejects_a_moved_app() {
         json!(moved.join("Contents/MacOS/USBIPMac"))
     );
 }
+
+#[test]
+fn connection_failure_colors_the_result_and_its_detail() {
+    let detail = "The USB client could not attach the temporary key.";
+    let dialog = Connection {
+        result: json!({"ok":false,"connection":{"phase":"import","imported":false,"detail":detail}}),
+        ..Default::default()
+    };
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    for (theme, color) in [
+        (egui::Theme::Light, palette(false, BAD)),
+        (egui::Theme::Dark, AMBER),
+    ] {
+        ctx.set_theme(theme);
+        let frame = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| dialog.outcomes(ui));
+        });
+        for label in ["Failed", detail] {
+            let actual = frame.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => {
+                    Some(t.galley.job.sections[0].format.color)
+                }
+                _ => None,
+            });
+            assert_eq!(actual, Some(color), "{label}");
+        }
+    }
+}

@@ -100,6 +100,10 @@ exercise. Choose **one** way to start a temporary key.
 4. Click **Start key**. In **Focus**, wait for **Connected** and
    **Ready for requests**.
 
+If the worker stops, open **Inspect events** in Focus to see what happened.
+Choose **Key actions (…) → Restart** to start the key again. Dismissing the
+message leaves the key unavailable until it recovers.
+
 [Explore the desktop workspace](desktop/workspace.md) to see where
 prompts and replies appear.
 

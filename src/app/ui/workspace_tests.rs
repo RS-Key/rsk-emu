@@ -97,3 +97,59 @@ fn rom_keeps_the_board_visible_and_never_prompts_for_a_touch() {
         }
     }
 }
+
+fn failed_worker(usb: bool, fault: Option<&str>) -> egui::FullOutput {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let prefs = Preferences {
+        light: true,
+        view: View::Focus,
+        ..Default::default()
+    };
+    prefs.apply(&ctx);
+    let mut device = Device::new("one".into());
+    device.status = json!({"process":true,"fault":true,"usb":usb,"panel":false,
+        "backend":"native","transport":"usbip","actions":["power-cycle","stop"]});
+    device.fault = fault.map(str::to_owned);
+    ctx.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let area = Rect::from_min_size(egui::Pos2::ZERO, vec2(940., 556.));
+            show(ui, &mut device, area, prefs, false);
+        });
+    })
+}
+
+#[test]
+fn failure_in_focus_overrides_usb_even_after_dismissal() {
+    for usb in [false, true] {
+        let frame = failed_worker(usb, None);
+        let has = |label: &str| {
+            frame
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label))
+        };
+        assert!(!has("Waiting for USB") && !has("Ready for requests"));
+        assert!(has("Key unavailable") && has("Inspect events"));
+    }
+}
+
+#[test]
+fn failure_in_compact_focus_shows_the_whole_recovery_message() {
+    let message =
+        "The device worker stopped. Inspect Events or choose Restart to boot the key again.";
+    let frame = failed_worker(false, Some(message));
+    let text = frame
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == message => Some(t),
+            _ => None,
+        })
+        .unwrap();
+    assert!(!text.galley.elided);
+    assert_eq!(
+        text.galley.job.sections[0].format.color,
+        palette(false, BAD)
+    );
+}

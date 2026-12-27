@@ -191,6 +191,7 @@ impl Connection {
         });
     }
     fn outcomes(&self, ui: &mut Ui) {
+        let failure = if ui.visuals().dark_mode { AMBER } else { BAD };
         let data = &self.result["connection"];
         let imported = data["imported"] == true;
         let phase = data["phase"].as_str();
@@ -228,7 +229,7 @@ impl Connection {
             label(ui, rest(row, 160.), description, small(), SUB);
             let (text, color) = match ok {
                 Some(true) => ("Passed", GOOD),
-                Some(false) => ("Failed", AMBER),
+                Some(false) => ("Failed", failure),
                 None => ("Not checked", MUTED),
             };
             right(ui, row, text, color);
@@ -244,7 +245,7 @@ impl Connection {
             let color = if self.result["ok"] == true {
                 INK
             } else {
-                AMBER
+                failure
             };
             ui.colored_label(tone(ui, color), text);
         }

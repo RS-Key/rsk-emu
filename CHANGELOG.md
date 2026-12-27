@@ -7,6 +7,8 @@
 
 ### Emulator
 
+- In the light theme, show a stopped worker as unavailable in Focus, wrap
+  recovery instructions and distinguish failed USB/IP checks from warnings.
 - Hide recording shortcuts until a key starts. With all keys stopped,
   Focus offers the library only when it contains saved keys.
 
