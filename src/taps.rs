@@ -72,21 +72,19 @@ impl TapPad {
             current: None,
         }
     }
-}
 
-impl rsk_display::TouchPad for TapPad {
-    fn read(&mut self) -> Option<rsk_ui::Point> {
+    fn read_at(&mut self, now: Instant) -> Option<rsk_ui::Point> {
         // A contact that has run its course ends here, so the same poll can open
         // the next tap's lift rather than reporting one stale sample first.
         if let Some((tap, Phase::Hold(since))) = self.current
-            && since.elapsed() >= tap.hold
+            && now.duration_since(since) >= tap.hold
         {
             self.current = None;
         }
         match self.current {
             Some((tap, Phase::Hold(_))) => Some(tap.at),
-            Some((tap, Phase::Gap(since))) if since.elapsed() >= tap.gap => {
-                self.current = Some((tap, Phase::Hold(Instant::now())));
+            Some((tap, Phase::Gap(since))) if now.duration_since(since) >= tap.gap => {
+                self.current = Some((tap, Phase::Hold(now)));
                 Some(tap.at)
             }
             Some(_) => None,
@@ -94,11 +92,17 @@ impl rsk_display::TouchPad for TapPad {
                 // A tap taken from the queue opens *lifted*, which is the sample
                 // every debounce in the flow is waiting for.
                 if let Ok(tap) = self.script.try_recv() {
-                    self.current = Some((tap, Phase::Gap(Instant::now())));
+                    self.current = Some((tap, Phase::Gap(now)));
                 }
                 None
             }
         }
+    }
+}
+
+impl rsk_display::TouchPad for TapPad {
+    fn read(&mut self) -> Option<rsk_ui::Point> {
+        self.read_at(Instant::now())
     }
 }
 

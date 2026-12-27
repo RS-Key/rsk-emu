@@ -17,14 +17,11 @@ fn pad(taps: &[Tap]) -> TapPad {
     TapPad::new(rx)
 }
 
-/// Poll the pad the way a modal does, collecting what it reports.
-fn poll(p: &mut TapPad, times: usize) -> Vec<Option<rsk_ui::Point>> {
+/// Sample at the modal cadence even when the OS deschedules the test.
+fn poll(p: &mut TapPad, times: u64) -> Vec<Option<rsk_ui::Point>> {
+    let start = Instant::now();
     (0..times)
-        .map(|_| {
-            let s = p.read();
-            std::thread::sleep(Duration::from_millis(16));
-            s
-        })
+        .map(|tick| p.read_at(start + Duration::from_millis(16 * tick)))
         .collect()
 }
 
@@ -34,9 +31,9 @@ fn a_tap_is_preceded_by_a_lifted_sample() {
     // that opens with the contact already down would have one press satisfy both
     // the debounce and the tap after it.
     let mut p = pad(&[Tap::at(10, 20)]);
-    assert_eq!(p.read(), None, "the pad opens lifted");
-    let seen = poll(&mut p, 12);
-    assert!(seen[0].is_none(), "still lifted on the next poll");
+    let seen = poll(&mut p, 13);
+    assert_eq!(seen[0], None, "the pad opens lifted");
+    assert!(seen[1].is_none(), "still lifted on the next poll");
     assert!(
         seen.contains(&Some(rsk_ui::Point::new(10, 20))),
         "the contact never arrived"
@@ -50,7 +47,7 @@ fn a_tap_is_preceded_by_a_lifted_sample() {
 #[test]
 fn taps_are_separated_by_several_lifted_samples() {
     let mut p = pad(&[Tap::at(1, 2), Tap::at(3, 4)]);
-    let seen: Vec<_> = poll(&mut p, 20).into_iter().collect();
+    let seen = poll(&mut p, 20);
     let first = seen
         .iter()
         .position(|s| *s == Some(rsk_ui::Point::new(1, 2)))
@@ -79,19 +76,17 @@ fn a_hold_is_reported_for_its_whole_duration() {
         hold: Duration::from_millis(120),
         ..Tap::at(5, 6)
     }]);
-    // Poll through the lift that precedes every contact, then time the contact.
-    while p.read().is_none() {
-        std::thread::sleep(Duration::from_millis(8));
-    }
     let start = Instant::now();
-    let mut samples = 1;
-    while let Some(at) = p.read() {
-        assert_eq!(at, rsk_ui::Point::new(5, 6));
-        samples += 1;
-        std::thread::sleep(Duration::from_millis(8));
+    assert_eq!(p.read_at(start), None);
+    // A late first poll must still start a full hold.
+    let down = start + Duration::from_millis(200);
+    for ms in [0, 8, 64, 119] {
+        assert_eq!(
+            p.read_at(down + Duration::from_millis(ms)),
+            Some(rsk_ui::Point::new(5, 6))
+        );
     }
-    assert!(start.elapsed() >= Duration::from_millis(120), "held short");
-    assert!(samples > 1, "a hold read once is a tap, not a hold");
+    assert_eq!(p.read_at(down + Duration::from_millis(120)), None);
 }
 
 #[test]
@@ -101,11 +96,12 @@ fn a_gap_holds_the_pad_lifted_before_the_contact() {
         ..Tap::at(7, 8)
     }]);
     let start = Instant::now();
-    while p.read().is_none() {
-        std::thread::sleep(Duration::from_millis(8));
-        assert!(start.elapsed() < Duration::from_secs(2), "never contacted");
-    }
-    assert!(start.elapsed() >= Duration::from_millis(300));
+    assert_eq!(p.read_at(start), None);
+    assert_eq!(p.read_at(start + Duration::from_millis(299)), None);
+    assert_eq!(
+        p.read_at(start + Duration::from_millis(300)),
+        Some(rsk_ui::Point::new(7, 8))
+    );
 }
 
 #[test]
@@ -126,11 +122,13 @@ fn a_tap_queued_late_is_not_missed() {
     let mut p = TapPad::new(rx);
     assert_eq!(p.read(), None);
     assert_eq!(p.read(), None);
-    tx.send(Tap::at(9, 9)).expect("the receiver is alive");
-    assert!(
-        poll(&mut p, 12).contains(&Some(rsk_ui::Point::new(9, 9))),
-        "a tap queued after the first poll was lost"
-    );
+    let tap = Tap {
+        gap: Duration::ZERO,
+        ..Tap::at(9, 9)
+    };
+    tx.send(tap).expect("the receiver is alive");
+    assert_eq!(p.read(), None);
+    assert_eq!(p.read(), Some(tap.at));
 }
 
 #[test]
