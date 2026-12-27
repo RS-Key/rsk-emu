@@ -70,7 +70,7 @@ node --test web/test/*.test.mjs
 ```
 
 Test both source modes when changing the build. After changing the chip,
-also [build the page](docs/emulator/web.md) and run
+also [build the page](https://docs.rskey.dev/emulator/web.html) and run
 `node web/test/boot.mjs target/web path/to/display.uf2` with Node 24.
 Use a fresh `RSK_EMU_HOME` and disposable credentials. USB/IP export on
 loopback lets the tests exercise the device without attaching a USB driver.
@@ -95,21 +95,17 @@ the original build ID and the return to pinned dependencies.
 Start a fix with a failing test that exercises the public behaviour.
 Keep private keys, traces, device state and personal paths out of fixtures.
 Add the AGPL-3.0-only header to new sources. Include user-facing changes in
-the [manual](docs/emulator/overview.md). Document any changes to the Control
+the [manual](https://docs.rskey.dev/emulator/overview.html). Document any changes to the Control
 API for both SDKs. Give the commands you ran, target OS and any tests that
 still need hardware or a particular driver.
 
-## Preview the manual
+## Update the manual
 
-Keep emulator chapters in `docs/emulator/` and their images in
-`docs/images/emulator/`. Use relative links within the emulator manual.
-Link to firmware chapters with `https://docs.rskey.dev/` URLs ending in
-`.html`. The shared book resolves these links within each version.
-
-From an adjacent RS-Key checkout, run
-`RSK_EMU_SOURCE=../rsk-emu nix develop -c ./scripts/docs.sh check`.
-Use `serve` instead of `check` to preview the interactive examples.
-Add new chapters to `docs/SUMMARY.md` in RS-Key when updating the pin.
+All product documentation lives in [RS-Key](https://github.com/RS-Key/RS-Key).
+Edit `docs/emulator/`, `docs/images/emulator/` and `docs/SUMMARY.md` there.
+Run `nix develop -c ./scripts/docs.sh check` from the firmware checkout.
+Use `serve` to preview the interactive examples. Link to the published
+pages and images on [docs.rskey.dev](https://docs.rskey.dev/) from this repository.
 
 ## Pre-commit checks
 

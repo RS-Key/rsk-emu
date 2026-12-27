@@ -9,7 +9,8 @@
 # workflow is what earns **SLSA v1 Build Level 3** (the provenance binds to the
 # reusable workflow's own identity, so consumers can prove which trusted builder
 # produced each artifact, not merely that "something in this repo" did). See the
-# header of release-build.yml and docs/supply-chain.md.
+# header of release-build.yml and the shared manual at
+# https://docs.rskey.dev/emulator/install/source.html#verify-a-release-package.
 #
 # Permissions are granted HERE and flow down to the reusable workflow (a called
 # workflow's token can be no broader than its caller's).

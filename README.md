@@ -8,11 +8,11 @@ USB security key on Linux, macOS or Windows. Register a passkey, refuse a
 sign-in, then try again with the same key. You can press the button in the
 desktop app or let a test answer the request.
 
-**[Try the demo](https://demo.rskey.dev/)** · [Build](#building-from-source) · [Set up USB](#get-started) · [Run existing tests](docs/emulator/existing-tests.md) · [SDKs](docs/emulator/sdk.md) · [Manual](docs/emulator/overview.md)
+**[Try the demo](https://demo.rskey.dev/)** · [Build](#building-from-source) · [Set up USB](#get-started) · [Run existing tests](https://docs.rskey.dev/emulator/existing-tests.html) · [SDKs](https://docs.rskey.dev/emulator/sdk.html) · [Manual](https://docs.rskey.dev/emulator/overview.html)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/emulator/focus-button-dark.webp">
-  <img src="docs/images/emulator/focus-button-light.webp" width="100%" alt="Focus highlights BOOT on the RP2350-One while a MakeCredential request waits for approval.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://docs.rskey.dev/images/emulator/focus-button-dark.webp">
+  <img src="https://docs.rskey.dev/images/emulator/focus-button-light.webp" width="100%" alt="Focus highlights BOOT on the RP2350-One while a MakeCredential request waits for approval.">
 </picture>
 
 > **Use test accounts only.** Anyone who copies the virtual key's state
@@ -23,7 +23,7 @@ desktop app or let a test answer the request.
 
 Open the [WebAuthn Playground](https://demo.rskey.dev/) and select the
 virtual touchscreen. Choose **Create passkey**, then **Authenticate**.
-You can also [load your own display firmware](docs/emulator/web.md) from
+You can also [load your own display firmware](https://docs.rskey.dev/emulator/web.html) from
 a UF2 file. In both cases only the test page can use the virtual key.
 
 For **your own application**, [build the desktop app](#building-from-source)
@@ -32,16 +32,16 @@ loopback. Your application uses its usual USB interfaces and needs no SDK.
 
 | Setup guide | USB/IP client | On the host |
 | --- | --- | --- |
-| [Linux](docs/emulator/install/linux.md#set-up-usbip) | `usbip` for [Debian](https://packages.debian.org/stable/usbip), [Ubuntu 24.04](https://packages.ubuntu.com/noble-updates/linux-tools-common), [Fedora](https://packages.fedoraproject.org/pkgs/usbip/usbip/) or [Arch Linux](https://archlinux.org/packages/extra/x86_64/usbip/) | Install the tools for your kernel, load `vhci_hcd` and grant access to HID devices. |
-| [macOS](docs/emulator/install/macos.md#install-macusbip) | [MacUSBIP](https://github.com/tarekwasfy01/MacUSBIP/releases/latest) | Install the signed `.pkg` and leave **Sharing** off. |
-| [Windows 11 x64](docs/emulator/install/windows.md#install-usbip-win2) | [usbip-win2](https://github.com/vadimgrn/usbip-win2/releases) | Run the x64 installer and install its signed driver. |
+| [Linux](https://docs.rskey.dev/emulator/install/linux.html#set-up-usbip) | `usbip` for [Debian](https://packages.debian.org/stable/usbip), [Ubuntu 24.04](https://packages.ubuntu.com/noble-updates/linux-tools-common), [Fedora](https://packages.fedoraproject.org/pkgs/usbip/usbip/) or [Arch Linux](https://archlinux.org/packages/extra/x86_64/usbip/) | Install the tools for your kernel, load `vhci_hcd` and grant access to HID devices. |
+| [macOS](https://docs.rskey.dev/emulator/install/macos.html#install-macusbip) | [MacUSBIP](https://github.com/tarekwasfy01/MacUSBIP/releases/latest) | Install the signed `.pkg` and leave **Sharing** off. |
+| [Windows 11 x64](https://docs.rskey.dev/emulator/install/windows.html#install-usbip-win2) | [usbip-win2](https://github.com/vadimgrn/usbip-win2/releases) | Run the x64 installer and install its signed driver. |
 
-For [smart cards on Linux](docs/emulator/install/linux.md#use-smart-cards),
+For [smart cards on Linux](https://docs.rskey.dev/emulator/install/linux.html#use-smart-cards),
 install the [PC/SC service](https://pcsclite.apdu.fr/) and a
 [CCID driver](https://ccid.apdu.fr/).
 
 Open **Settings → USB/IP → Open** or run `rsk-emu doctor` to check the
-setup. If your application runs in a VM, [connect the key to the guest](docs/emulator/external-usb.md).
+setup. If your application runs in a VM, [connect the key to the guest](https://docs.rskey.dev/emulator/external-usb.html).
 
 <details>
 <summary>Try the CLI without a USB/IP driver</summary>
@@ -64,23 +64,23 @@ connects, your browser cannot see the key.
 1. Run `rsk-emu gui`. Click **New key**, then select **RP2350-One** and
    **Native**. Leave **Confirm presence automatically** and **Export only**
    off. Click **Start key** and wait for **Ready for requests** in **Focus**.
-2. On the [local sample site](docs/emulator/first-key.md) or in your app,
+2. On the [local sample site](https://docs.rskey.dev/emulator/first-key.html) or in your app,
    register a passkey. Choose the USB security key in the browser.
    Click **Press BOOT** in Focus to finish registration.
 3. Sign in with the same key. Choose **Deny** and check that the account
    stays signed out. Try again, press **BOOT** and check who signed in.
 
-If you chose a [touchscreen board](docs/emulator/desktop/input.md), check
+If you chose a [touchscreen board](https://docs.rskey.dev/emulator/desktop/input.html), check
 the site and account on its screen. Press and hold the blue button to approve.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/emulator/focus-screen-dark.webp">
-  <img src="docs/images/emulator/focus-screen-light.webp" width="100%" alt="The virtual touchscreen shows a sign-in request for localhost with Deny and Hold to approve.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://docs.rskey.dev/images/emulator/focus-screen-dark.webp">
+  <img src="https://docs.rskey.dev/images/emulator/focus-screen-light.webp" width="100%" alt="The virtual touchscreen shows a sign-in request for localhost with Deny and Hold to approve.">
 </picture>
 
 ## Inspect a request
 
-Open [Workbench](docs/emulator/desktop/workspace.md) to watch the board
+Open [Workbench](https://docs.rskey.dev/emulator/desktop/workspace.html) to watch the board
 and the event log together. Find the `GetAssertion` request just before
 you chose **Deny**. Compare its reply with the one from the successful retry.
 
@@ -90,14 +90,14 @@ you chose **Deny**. Compare its reply with the one from the successful retry.
 | CCID via PC/SC | Follow a PIV, OpenPGP or OATH command from the APDU to its status word. |
 | OTP HID | Check the feature reports exchanged during OTP configuration. |
 
-[Timeline](docs/emulator/desktop/events.md) lines up USB traffic with
-button presses and screen events. Open a [recording](docs/emulator/recordings.md)
-to review the exchange without sending it again. The [packet guide](docs/emulator/desktop/exchanges.md)
+[Timeline](https://docs.rskey.dev/emulator/desktop/events.html) lines up USB traffic with
+button presses and screen events. Open a [recording](https://docs.rskey.dev/emulator/recordings.html)
+to review the exchange without sending it again. The [packet guide](https://docs.rskey.dev/emulator/desktop/exchanges.html)
 explains which bytes the inspector masks.
 
 Closing the window leaves the key running. Choose **… → Stop** when
 you're done. Stopping a temporary key discards its credentials.
-To [keep a key](docs/emulator/library.md), turn on **Keep in library**
+To [keep a key](https://docs.rskey.dev/emulator/library.html), turn on **Keep in library**
 when you create it.
 
 ## Work from a terminal
@@ -115,7 +115,7 @@ Open `rsk-emu gui alice` to inspect the same session.
 
 To see what the host detects, run [`rsk status`](https://github.com/RS-Key/rsk-cli)
 or [`rsk-tui --once`](https://github.com/RS-Key/rsk-tui) with only the test
-key connected. You can also [query HID and PC/SC directly](docs/emulator/integrations.md).
+key connected. You can also [query HID and PC/SC directly](https://docs.rskey.dev/emulator/integrations.html).
 Run `rsk-emu stop alice` when you finish testing.
 
 ### Automate a touch
@@ -124,7 +124,7 @@ Keep the manual button key `alice` running. Start either helper, then
 request a passkey registration or sign-in within 30 seconds. The helper
 approves one prompt and leaves the key running. Check the result in your app.
 
-[Python](https://github.com/RS-Key/python-rs-key-sdk) · [Setup and examples](docs/emulator/sdk/python.md)
+[Python](https://github.com/RS-Key/python-rs-key-sdk) · [Setup and examples](https://docs.rskey.dev/emulator/sdk/python.html)
 
 ```python
 from rs_key import Emulator
@@ -133,7 +133,7 @@ with Emulator.attach(name="alice") as key:
     key.presence().touch(timeout=30)
 ```
 
-[TypeScript and Node.js](https://github.com/RS-Key/typescript-rs-key-sdk) · [Setup and examples](docs/emulator/sdk/node.md)
+[TypeScript and Node.js](https://github.com/RS-Key/typescript-rs-key-sdk) · [Setup and examples](https://docs.rskey.dev/emulator/sdk/node.html)
 
 ```js
 import { Emulator } from "@rs-key/sdk"
@@ -146,15 +146,15 @@ try {
 }
 ```
 
-For a test suite, use the [pytest](docs/emulator/sdk/pytest.md) or
-[Playwright](docs/emulator/sdk/playwright.md) fixtures. The [CI guide](docs/emulator/ci.md)
+For a test suite, use the [pytest](https://docs.rskey.dev/emulator/sdk/pytest.html) or
+[Playwright](https://docs.rskey.dev/emulator/sdk/playwright.html) fixtures. The [CI guide](https://docs.rskey.dev/emulator/ci.html)
 covers automatic confirmation, recording and cleanup on a dedicated runner.
-Other languages can use the [local Control API](docs/emulator/api.md).
+Other languages can use the [local Control API](https://docs.rskey.dev/emulator/api.html).
 
 ### Repeat a test with the same registration
 
-A [profile](docs/emulator/profiles.md) sets up a new key with a test PIN,
-USB identity and applets. A [snapshot](docs/emulator/snapshots.md) keeps
+A [profile](https://docs.rskey.dev/emulator/profiles.html) sets up a new key with a test PIN,
+USB identity and applets. A [snapshot](https://docs.rskey.dev/emulator/snapshots.html) keeps
 the credentials you already registered.
 
 <details>
@@ -176,13 +176,13 @@ rsk-emu start --snapshot enrolled --name trial
 
 Sign in with `trial`. Run `rsk-emu stop trial` and repeat the last
 `start` command for another attempt. The snapshot restores only the key.
-[Reset the application's test data separately](docs/emulator/reproduction.md).
+[Reset the application's test data separately](https://docs.rskey.dev/emulator/reproduction.html).
 
 </details>
 
 ## Building from source
 
-Install Git, Rust and the [host build tools](docs/emulator/install/source.md#prepare-the-checkout).
+Install Git, Rust and the [host build tools](https://docs.rskey.dev/emulator/install/source.html#prepare-the-checkout).
 Run these commands from the repository root.
 
 ```sh
@@ -198,8 +198,8 @@ on your CPU. Both button and touchscreen boards work in Native.
 
 [**Picoem**](https://github.com/RS-Key/picoem) boots the firmware ELF on
 an emulated RP2350. Use it to test startup, USB handling or
-[BOOTSEL with picotool](docs/emulator/backends.md#use-picotool-with-picoem).
-Install the [ARM tools](docs/emulator/install/source.md#include-picoem),
+[BOOTSEL with picotool](https://docs.rskey.dev/emulator/backends.html#use-picotool-with-picoem).
+Install the [ARM tools](https://docs.rskey.dev/emulator/install/source.html#include-picoem),
 then run `cargo emu doctor` and `cargo emu`. The executable in
 `target/rsk-emu` includes both backends and both board images.
 
@@ -233,7 +233,7 @@ rsk-emu build --backend native --source ../RS-Key
 rsk-emu start --build-id BUILD_ID --export-only
 ```
 
-[Compare Native and Picoem](docs/emulator/firmware-tests.md), [run protocol tests over TCP](docs/emulator/protocol-tests.md)
-or [select a firmware revision and Cargo features](docs/emulator/builds.md).
+[Compare Native and Picoem](https://docs.rskey.dev/emulator/firmware-tests.html), [run protocol tests over TCP](https://docs.rskey.dev/emulator/protocol-tests.html)
+or [select a firmware revision and Cargo features](https://docs.rskey.dev/emulator/builds.html).
 
-[Online manual](https://docs.rskey.dev/emulator/overview.html) · [Architecture](docs/emulator/architecture.md) · [Compatibility](docs/emulator/compatibility.md) · [Limitations](docs/emulator/limits.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE) · [Notices](NOTICE)
+[Online manual](https://docs.rskey.dev/emulator/overview.html) · [Architecture](https://docs.rskey.dev/emulator/architecture.html) · [Compatibility](https://docs.rskey.dev/emulator/compatibility.html) · [Limitations](https://docs.rskey.dev/emulator/limits.html) · [Contributing](CONTRIBUTING.md) · [License](LICENSE) · [Notices](NOTICE)

@@ -3,7 +3,7 @@
 
 # Working on RS-Key Emulator
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [architecture](docs/emulator/architecture.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [architecture](https://docs.rskey.dev/emulator/architecture.html).
 Run commands at this root. Keep the desktop build usable from Developer
 PowerShell with Rust MSVC. A normal host build must work from a single
 checkout with the pinned dependencies.
@@ -90,6 +90,8 @@ the resolved graph and the device's response after switching back. Keep the
 local lock under `target/local/`. See [the build guide](CONTRIBUTING.md) for
 the separate web override and the local firmware test.
 
-For public changes update the [manual](docs/emulator/overview.md) and
+Keep all product guides and screenshots in the RS-Key repository under
+`docs/emulator/` and `docs/images/emulator/`. Link to docs.rskey.dev here.
+For public changes update the [manual](https://docs.rskey.dev/emulator/overview.html) and
 [changelog](CHANGELOG.md). Check both SDKs when changing message fields.
 Record the OS, engine, board, firmware source and commands used.

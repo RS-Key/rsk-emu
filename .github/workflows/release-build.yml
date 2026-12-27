@@ -243,7 +243,7 @@ jobs:
           {
             echo
             echo "---"
-            echo "Verify a download: https://github.com/${{ github.repository }}/blob/${{ steps.tag.outputs.tag }}/docs/supply-chain.md"
+            echo "Verify a download: https://docs.rskey.dev/emulator/install/source.html#verify-a-release-package"
           } >> release-notes.md
           cat release-notes.md
 
