@@ -858,7 +858,7 @@ fn a_build_never_requires_the_provisioning_file() {
             "--profile",
             "rev.toml",
             "--revision",
-            "develop",
+            "dev",
             "--export-only",
         ],
         "build.revision",

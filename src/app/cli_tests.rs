@@ -52,7 +52,7 @@ fn conflicting_host_or_storage_settings_are_rejected() {
         "--auto --free-button",
         "--auto-touch-ms 20",
         "--profile key.toml --restore ready",
-        "--image key.elf --revision develop",
+        "--image key.elf --revision dev",
         "--timeout 0",
         "--secrets values.toml",
     ] {

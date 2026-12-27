@@ -16,7 +16,7 @@ fn host_only_updates_preserve_the_builtin_device_but_do_not_substitute_builds() 
         ("features", json!(["strict-up"])),
         ("source_hash", json!("d".repeat(64))),
         ("build_id", json!("pinned")),
-        ("requested_revision", json!("develop")),
+        ("requested_revision", json!("dev")),
         ("artifacts", json!({})),
     ] {
         let mut other = saved.clone();

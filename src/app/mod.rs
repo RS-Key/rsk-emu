@@ -110,7 +110,7 @@ enum Cmd {
     Cache(CacheArgs),
     /// Build a trusted device variant, or report the stock build.
     #[command(
-        after_help = "Examples\n  rsk-emu build --backend both --features strict-up --offline\n  rsk-emu build --source ./RS-Key --profile key.toml\n  rsk-emu build --revision develop\nCargo may execute build scripts. Only use sources you trust."
+        after_help = "Examples\n  rsk-emu build --backend both --features strict-up --offline\n  rsk-emu build --source ./RS-Key --profile key.toml\n  rsk-emu build --revision dev\nCargo may execute build scripts. Only use sources you trust."
     )]
     Build {
         /// Copy inputs from this trusted checkout, including local edits.

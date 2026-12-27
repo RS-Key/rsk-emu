@@ -71,16 +71,16 @@ fn moving_a_branch_preserves_the_original_profile_for_an_exact_build() {
         modified: Some(false),
     };
     let original = json!({"revision":src.revision,"source_hash":src.hash});
-    pin(&key, "develop", &src).unwrap();
+    pin(&key, "dev", &src).unwrap();
     src.revision = "2".repeat(40);
     src.hash = "b".repeat(64);
-    pin(&key, "develop", &src).unwrap();
+    pin(&key, "dev", &src).unwrap();
     assert_eq!(
-        source_reference(&key, "develop").unwrap()["revision"],
+        source_reference(&key, "dev").unwrap()["revision"],
         src.revision
     );
     assert_eq!(
-        pinned_revision(&key, "develop", &original).unwrap(),
+        pinned_revision(&key, "dev", &original).unwrap(),
         original["revision"]
     );
     assert!(pinned_revision(&key, "main", &original).is_err());
@@ -102,11 +102,11 @@ fn branch_build_can_be_reselected_offline_by_its_resolved_commit() {
         revision: "b".repeat(40),
         modified: Some(false),
     };
-    pin(&key, "develop", &src).unwrap();
+    pin(&key, "dev", &src).unwrap();
     let revision = src.revision.clone();
     src.revision = "c".repeat(40);
     src.hash = "d".repeat(64);
-    pin(&key, "develop", &src).unwrap();
+    pin(&key, "dev", &src).unwrap();
     assert_eq!(
         source_reference(&key, &revision).unwrap()["source_hash"],
         "a".repeat(64)
