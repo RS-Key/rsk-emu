@@ -987,6 +987,7 @@ const EMU_HOOKS_SRC: &str = include_str!("display.rs");
 /// indentation and the block closes at column 0 — which is what makes this a
 /// two-line scan rather than a parser.
 fn methods_in(src: &str, header: &str) -> Vec<String> {
+    let src = src.replace("\r\n", "\n");
     let body = src
         .split_once(header)
         .unwrap_or_else(|| panic!("{header:?} is not in that source any more"))
@@ -1011,6 +1012,12 @@ fn methods_in(src: &str, header: &str) -> Vec<String> {
         .filter_map(|l| l.split(['(', '<']).next())
         .map(str::to_owned)
         .collect()
+}
+
+#[test]
+fn hook_scan_stops_at_the_end_of_a_crlf_block() {
+    let source = "trait Hooks {\r\n    fn one();\r\n}\r\nimpl Other {\r\n    fn two() {}\r\n}\r\n";
+    assert_eq!(methods_in(source, "trait Hooks {"), ["one"]);
 }
 
 /// Every hook the trait declares is either answered here or in [`DEFAULTED_HOOKS`]
