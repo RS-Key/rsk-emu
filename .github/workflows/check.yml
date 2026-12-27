@@ -97,7 +97,8 @@ jobs:
           nix develop "$src" --no-write-lock-file -c cargo emu images
           nix develop "$src" --no-write-lock-file -c picotool uf2 convert -t elf target/rsk-emu/images/display.elf target/display.uf2
           cargo emu host
-          python3 packaging/smoke.py target/rsk-emu/rsk-emu --version 0.0.0-dev --revision "$GITHUB_SHA"
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          python3 packaging/smoke.py target/rsk-emu/rsk-emu --version "$version" --revision "$GITHUB_SHA"
           RSK_EMU_ELF="$PWD/target/rsk-emu/images/button.elf" cargo test --locked --test owner -- --ignored --exact picoem_bootsel_replaces_the_device_on_the_same_export
       - name: Check USB export without a driver
         env:

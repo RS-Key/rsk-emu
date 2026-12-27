@@ -5,8 +5,11 @@
 
 ## [Unreleased]
 
+## [0.1.0]
+
 ### Emulator
 
+- The status bar and CLI show the version from the Cargo manifest.
 - Use the independent RS-Key firmware source for desktop and browser builds.
   The device build reports the firmware revision separately from the app.
 

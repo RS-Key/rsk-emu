@@ -37,6 +37,8 @@ def notes(version):
     section = "Unreleased" if version == "0.0.0" else version
     match = re.search(r"^## \[" + re.escape(section) + r"\][^\n]*\n(.*?)(?=^## \[|\Z)",
                       change, re.M | re.S)
+    if section == "Unreleased" and match and not match[1].strip():
+        return "Local packaging preview.\n"
     if not match or not match[1].strip():
         raise ValueError("candidate version missing from CHANGELOG")
     if section != "Unreleased":
