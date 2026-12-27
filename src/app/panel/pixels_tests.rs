@@ -150,7 +150,9 @@ fn approval_progress_preserves_the_request_until_release_or_a_different_prompt()
 
 #[test]
 fn historical_tabs_require_a_complete_match_and_exclude_personal_data() {
-    for theme in [Theme::Dark, Theme::Light] {
+    for theme in Theme::choices() {
+        let pixels = super::super::View::Onboard.pixels(theme);
+        assert_eq!(Frame::from(pixels).theme(), theme);
         reference_frames(theme);
     }
 }
@@ -169,9 +171,12 @@ fn reference_frames(theme: Theme) {
         (View::Hold, "hold"),
         (View::Allow, "allow"),
     ] {
+        let frame = Frame::from(view.pixels(theme));
+        assert_eq!(frame.theme(), theme, "{view:?}");
         assert_eq!(
-            Frame::from(view.pixels(theme)).describe().unwrap().purpose,
-            purpose
+            frame.describe().map(|screen| screen.purpose),
+            Some(purpose),
+            "{theme:?} {view:?}"
         );
         assert!(Tab::identify(view.pixels(theme), theme).is_none());
     }

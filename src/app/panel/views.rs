@@ -41,13 +41,14 @@ impl Tab {
 impl View {
     pub fn pixels(self, theme: Theme) -> &'static [u8] {
         type Image = OnceLock<Vec<u8>>;
-        static PAGES: [[Image; 4]; 2] = [const { [const { Image::new() }; 4] }; 2];
-        static SPLASH: [Image; 2] = [const { Image::new() }; 2];
-        static ONBOARD: [Image; 2] = [const { Image::new() }; 2];
-        static SAVE: [Image; 2] = [const { Image::new() }; 2];
-        static ALLOW: [Image; 2] = [const { Image::new() }; 2];
-        static HOLD: [Image; 2] = [const { Image::new() }; 2];
-        let i = usize::from(theme == Theme::Light);
+        const COUNT: usize = Theme::ALL.len();
+        static PAGES: [[Image; 4]; COUNT] = [const { [const { Image::new() }; 4] }; COUNT];
+        static SPLASH: [Image; COUNT] = [const { Image::new() }; COUNT];
+        static ONBOARD: [Image; COUNT] = [const { Image::new() }; COUNT];
+        static SAVE: [Image; COUNT] = [const { Image::new() }; COUNT];
+        static ALLOW: [Image; COUNT] = [const { Image::new() }; COUNT];
+        static HOLD: [Image; COUNT] = [const { Image::new() }; COUNT];
+        let i = theme as usize;
         let cache = match self {
             Self::Tab(tab) => &PAGES[i][tab as usize],
             Self::Splash => &SPLASH[i],

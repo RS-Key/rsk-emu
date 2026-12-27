@@ -164,9 +164,7 @@ pub(super) fn sample(row: &Value, previous: Option<&Value>, ms: u128) -> Value {
     {
         item["tab"] = json!(tab);
     }
-    if row["light_panel"] == true {
-        item["light_panel"] = json!(true);
-    }
+    panel::record_theme(&mut item, panel::event_theme(row));
     let before = previous
         .map(|r| r["after"].clone())
         .unwrap_or_else(|| json!({"usb":false,"attachment":0,"waiting":false}));

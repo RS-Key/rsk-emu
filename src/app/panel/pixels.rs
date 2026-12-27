@@ -108,7 +108,9 @@ impl Frame {
     }
     pub(super) fn theme(&self) -> Theme {
         // The panel corner lies outside the status bar and all prompt controls.
-        Theme::from_light(self.0.first() == Some(&Theme::Light.color(BG).into_storage()))
+        Theme::choices()
+            .find(|theme| self.0.first() == Some(&theme.color(BG).into_storage()))
+            .unwrap_or_default()
     }
 
     pub fn label(&self, text: &str) -> bool {
@@ -124,13 +126,8 @@ impl Frame {
     // match the firmware on one of the two backgrounds at this exact position.
     fn approval(&self) -> bool {
         type Ink = std::sync::OnceLock<Vec<(usize, u16, u16)>>;
-        static DARK: Ink = Ink::new();
-        static LIGHT: Ink = Ink::new();
-        let ink = match Theme::current() {
-            Theme::Dark => &DARK,
-            Theme::Light => &LIGHT,
-        }
-        .get_or_init(|| {
+        static INK: [Ink; Theme::ALL.len()] = [const { Ink::new() }; Theme::ALL.len()];
+        let ink = INK[Theme::current() as usize].get_or_init(|| {
             let r = rsk_ui::ALLOW_RECT;
             let at = Point::new(i32::from(r.x + r.w / 2), i32::from(r.y + r.h / 2));
             let draw = |bg| {

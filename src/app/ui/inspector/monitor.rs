@@ -134,7 +134,7 @@ impl Inspector {
         } else {
             None
         };
-        let theme = rsk_ui::theme::Theme::from_light(event["light_panel"] == true);
+        let theme = panel::event_theme(event);
         let rebuilt = historical.map(|view| board::screen_texture(ui, view, theme));
         let lcd_frame = if live { screen } else { rebuilt.as_ref() };
         let tag = if live && display && screen.is_some() {

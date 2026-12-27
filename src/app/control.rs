@@ -180,9 +180,7 @@ impl Owner {
     fn event(&mut self, event: &str, mut row: Value) {
         self.seq += 1;
         row["event"] = json!(event);
-        if self.panel.theme == rsk_ui::theme::Theme::Light {
-            row["light_panel"] = json!(true);
-        }
+        panel::record_theme(&mut row, self.panel.theme);
         if matches!(event, "input" | "recording")
             && let Some(tab) = self.panel.tab
         {

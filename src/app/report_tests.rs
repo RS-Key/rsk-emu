@@ -4,6 +4,23 @@
 use super::*;
 
 #[test]
+fn recorded_panel_theme_round_trips_without_custom_colors() {
+    use rsk_ui::theme::Theme;
+    for theme in Theme::choices() {
+        let mut event = json!({"event": "display"});
+        panel::record_theme(&mut event, theme);
+        let recorded = sample(&event, None, 0);
+        assert_eq!(panel::event_theme(&recorded), theme);
+    }
+    assert_eq!(
+        panel::event_theme(&json!({"light_panel": true})),
+        Theme::Light
+    );
+    let invalid = json!({"event":"display", "panel_theme":"private-value"});
+    assert!(sample(&invalid, None, 0).get("panel_theme").is_none());
+}
+
+#[test]
 fn overflow_preserves_the_final_state_without_saving_raw_input() {
     let tmp = tempfile::tempdir().unwrap();
     let mut record =

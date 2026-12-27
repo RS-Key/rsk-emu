@@ -700,7 +700,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 [[package]]
 name = "crypto-bigint"
 version = "0.7.10"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "cpubits",
  "ctutils",
@@ -2734,7 +2734,7 @@ dependencies = [
 [[package]]
 name = "p256"
 version = "0.14.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "ecdsa",
  "elliptic-curve",
@@ -2746,7 +2746,7 @@ dependencies = [
 [[package]]
 name = "p384"
 version = "0.14.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "ecdsa",
  "elliptic-curve",
@@ -3146,7 +3146,7 @@ dependencies = [
 [[package]]
 name = "rsk-bip39"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-crypto",
  "rsk-secret",
@@ -3155,7 +3155,7 @@ dependencies = [
 [[package]]
 name = "rsk-crypto"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -3178,7 +3178,7 @@ dependencies = [
 [[package]]
 name = "rsk-devconf"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-crypto",
  "rsk-fs",
@@ -3189,7 +3189,7 @@ dependencies = [
 [[package]]
 name = "rsk-device"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-crypto",
  "rsk-devconf",
@@ -3212,7 +3212,7 @@ dependencies = [
 [[package]]
 name = "rsk-display"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "embassy-time",
  "embedded-graphics",
@@ -3239,7 +3239,7 @@ dependencies = [
 [[package]]
 name = "rsk-ec"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "bp256",
  "bp384",
@@ -3329,7 +3329,7 @@ dependencies = [
 [[package]]
 name = "rsk-fido"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "ed25519-dalek",
  "k256",
@@ -3351,7 +3351,7 @@ dependencies = [
 [[package]]
 name = "rsk-fs"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "heapless 0.9.3",
  "rsk-sdk",
@@ -3360,12 +3360,12 @@ dependencies = [
 [[package]]
 name = "rsk-led"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 
 [[package]]
 name = "rsk-mgmt"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-devconf",
  "rsk-fs",
@@ -3375,7 +3375,7 @@ dependencies = [
 [[package]]
 name = "rsk-mldsa"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-secret",
  "sha3",
@@ -3428,7 +3428,7 @@ dependencies = [
 [[package]]
 name = "rsk-oath"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-crypto",
  "rsk-fs",
@@ -3439,7 +3439,7 @@ dependencies = [
 [[package]]
 name = "rsk-openpgp"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-crypto",
  "rsk-ec",
@@ -3454,7 +3454,7 @@ dependencies = [
 [[package]]
 name = "rsk-otp"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-crypto",
  "rsk-devconf",
@@ -3466,7 +3466,7 @@ dependencies = [
 [[package]]
 name = "rsk-phy"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-fs",
  "rsk-sdk",
@@ -3475,7 +3475,7 @@ dependencies = [
 [[package]]
 name = "rsk-piv"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-crypto",
  "rsk-ec",
@@ -3490,7 +3490,7 @@ dependencies = [
 [[package]]
 name = "rsk-rescue"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "k256",
  "rsk-crypto",
@@ -3504,7 +3504,7 @@ dependencies = [
 [[package]]
 name = "rsk-rsa"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "num-bigint-dig",
  "num-integer",
@@ -3515,7 +3515,7 @@ dependencies = [
 [[package]]
 name = "rsk-sdk"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-secret",
  "zeroize",
@@ -3524,7 +3524,7 @@ dependencies = [
 [[package]]
 name = "rsk-secret"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "zeroize",
 ]
@@ -3532,7 +3532,7 @@ dependencies = [
 [[package]]
 name = "rsk-sha256"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-secret",
  "sha2 0.11.0",
@@ -3541,7 +3541,7 @@ dependencies = [
 [[package]]
 name = "rsk-sha512"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "digest 0.11.3",
 ]
@@ -3549,7 +3549,7 @@ dependencies = [
 [[package]]
 name = "rsk-slip39"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-crypto",
  "rsk-secret",
@@ -3558,7 +3558,7 @@ dependencies = [
 [[package]]
 name = "rsk-store"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "embassy-futures",
  "embedded-storage-async",
@@ -3574,7 +3574,7 @@ dependencies = [
 [[package]]
 name = "rsk-ui"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "embedded-graphics",
  "siphasher",
@@ -3583,7 +3583,7 @@ dependencies = [
 [[package]]
 name = "rsk-usb"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "embassy-futures",
  "embassy-time",
@@ -3596,7 +3596,7 @@ dependencies = [
 [[package]]
 name = "rsk-vendor"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-devconf",
  "rsk-fs",
@@ -3607,7 +3607,7 @@ dependencies = [
 [[package]]
 name = "rsk-x509"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "rsk-crypto",
  "rsk-ec",
@@ -3725,7 +3725,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 [[package]]
 name = "sequential-storage"
 version = "8.0.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=9a43994bd67c276981b266309bb290ad4e47eb9c#9a43994bd67c276981b266309bb290ad4e47eb9c"
+source = "git+https://github.com/RS-Key/RS-Key?rev=529e4d18d10d6591201fdccc594b90f31d1f42ef#529e4d18d10d6591201fdccc594b90f31d1f42ef"
 dependencies = [
  "approx",
  "arrayvec",
