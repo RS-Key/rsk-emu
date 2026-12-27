@@ -13,7 +13,9 @@ fn checkout() -> PathBuf {
             "metadata",
             "--format-version",
             "1",
-            "--frozen",
+            // Metadata also needs locked test dependencies missing from a cold build.
+            // The offline builder sets CARGO_NET_OFFLINE for child Cargo processes.
+            "--locked",
             "--filter-platform",
         ])
         .arg(env::var("TARGET").unwrap());
