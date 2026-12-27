@@ -187,4 +187,12 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         run: |
           src=$(python3 packaging/firmware.py)
-          nix develop "$src" --no-write-lock-file -c python3 scripts/check_local.py "$src"
+          # The installed launcher needs Ubuntu's PC/SC library. Only the local build uses Nix's.
+          launcher="$RUNNER_TEMP/installed-rsk-emu"
+          cat >"$launcher" <<'SH'
+          #!/bin/sh
+          unset LD_LIBRARY_PATH
+          exec "$GITHUB_WORKSPACE/target/rsk-emu/rsk-emu" "$@"
+          SH
+          chmod +x "$launcher"
+          nix develop "$src" --no-write-lock-file -c python3 scripts/check_local.py "$src" --binary "$launcher"
