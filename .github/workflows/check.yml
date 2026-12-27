@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
@@ -125,8 +125,23 @@ jobs:
             trap - EXIT
           done
 
-      - name: Audit the pinned application, builder and web dependencies
+      - name: Check Control API and snapshots with both installed SDKs
         if: runner.os == 'Linux'
+        run: |
+          src=$(python3 packaging/firmware.py)
+          work=$(mktemp -d)
+          nix build "$src#rs-key-sdk^dist" -o "$work/sdk-wheel"
+          nix build "$src#typescript-rs-key-sdk^dist" -o "$work/sdk-node"
+          cp tests/clients/library_check.{py,mjs} "$src/tests/compat/contracts/library.json" "$work/"
+          export PATH="$work/venv/bin:$PWD/target/rsk-emu:$PATH"
+          cd "$work"
+          python3 -m venv venv
+          python -I -m pip install --no-index sdk-wheel-dist/*.whl
+          npm install --ignore-scripts --offline ./sdk-node-dist/*.tgz
+          python -I library_check.py
+          node library_check.mjs
+      - name: Audit the pinned application, builder and web dependencies
+        if: matrix.runner == 'ubuntu-24.04'
         run: |
           src=$(python3 packaging/firmware.py)
           nix develop "$src" --no-write-lock-file -c bash -ec '
@@ -135,7 +150,7 @@ jobs:
             cargo audit --file web/Cargo.lock
           '
       - name: Test the page and boot an actual UF2
-        if: runner.os == 'Linux'
+        if: matrix.runner == 'ubuntu-24.04'
         run: |
           cargo fmt --manifest-path web/Cargo.toml --check
           cargo clippy --locked --manifest-path web/Cargo.toml --all-targets -- -D warnings
@@ -149,14 +164,14 @@ jobs:
           PATH="$binaryen/bin:$PATH" cargo emu web
           node web/test/boot.mjs target/web target/display.uf2
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: runner.os == 'Linux'
+        if: matrix.runner == 'ubuntu-24.04'
         with:
           repository: RS-Key/demo
           ref: bcdb1a9b6f0fc44d34c301528791e8721a762c3b
           path: target/playground
           persist-credentials: false
       - name: Check Playground bindings, CTAP trace, PRF and largeBlob
-        if: runner.os == 'Linux'
+        if: matrix.runner == 'ubuntu-24.04'
         run: |
           cp target/web/{rsk_emu.js,rsk_emu_bg.wasm,bootrom.bin} target/playground/src/wasm/
           (
@@ -168,7 +183,7 @@ jobs:
           )
           node web/test/boot.mjs target/web target/display.uf2 target/playground
       - name: Compare USB descriptors with local firmware changes and after rollback
-        if: runner.os == 'Linux'
+        if: matrix.runner == 'ubuntu-24.04'
         run: |
           src=$(python3 packaging/firmware.py)
           nix develop "$src" --no-write-lock-file -c python3 scripts/check_local.py "$src"
