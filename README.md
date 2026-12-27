@@ -11,8 +11,8 @@ desktop app or let a test answer the request.
 **[Try the demo](https://demo.rskey.dev/)** · [Build](#building-from-source) · [Set up USB](#get-started) · [Run existing tests](https://docs.rskey.dev/emulator/existing-tests.html) · [SDKs](https://docs.rskey.dev/emulator/sdk.html) · [Manual](https://docs.rskey.dev/emulator/overview.html)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://docs.rskey.dev/images/emulator/focus-button-dark.webp">
-  <img src="https://docs.rskey.dev/images/emulator/focus-button-light.webp" width="100%" alt="Focus highlights BOOT on the RP2350-One while a MakeCredential request waits for approval.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/emulator/focus-button-dark.webp">
+  <img src="docs/images/emulator/focus-button-light.webp" width="100%" alt="Focus highlights BOOT on the RP2350-One while a MakeCredential request waits for approval.">
 </picture>
 
 > **Use test accounts only.** Anyone who copies the virtual key's state
@@ -74,8 +74,8 @@ If you chose a [touchscreen board](https://docs.rskey.dev/emulator/desktop/input
 the site and account on its screen. Press and hold the blue button to approve.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://docs.rskey.dev/images/emulator/focus-screen-dark.webp">
-  <img src="https://docs.rskey.dev/images/emulator/focus-screen-light.webp" width="100%" alt="The virtual touchscreen shows a sign-in request for localhost with Deny and Hold to approve.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/emulator/focus-screen-dark.webp">
+  <img src="docs/images/emulator/focus-screen-light.webp" width="100%" alt="The virtual touchscreen shows a sign-in request for localhost with Deny and Hold to approve.">
 </picture>
 
 ## Inspect a request
