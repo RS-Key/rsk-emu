@@ -1,45 +1,71 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 RS-Key contributors
 
+#[cfg(not(target_arch = "wasm32"))]
 mod autosave;
 mod board;
+#[cfg(target_arch = "wasm32")]
+mod browser;
+#[cfg(not(target_arch = "wasm32"))]
 mod catalog;
+#[cfg(not(target_arch = "wasm32"))]
 mod connection;
+#[cfg(not(target_arch = "wasm32"))]
 mod dialogs;
 mod diff;
+mod draft;
+#[cfg(not(target_arch = "wasm32"))]
 mod editor;
+mod entries;
+#[cfg(not(target_arch = "wasm32"))]
 mod features;
 mod focus;
+#[cfg(not(target_arch = "wasm32"))]
 mod form;
+#[cfg(not(target_arch = "wasm32"))]
 mod hardware;
 mod inspector;
+#[cfg(not(target_arch = "wasm32"))]
 mod lcd;
 mod metadata;
 mod preferences;
+#[cfg(not(target_arch = "wasm32"))]
 mod profiles;
+#[cfg(not(target_arch = "wasm32"))]
 mod session;
 mod shell;
 mod sidebar;
+mod status;
 mod style;
+#[cfg(not(target_arch = "wasm32"))]
 mod tests_tab;
 mod workspace;
 
 use super::*;
+#[cfg(target_arch = "wasm32")]
+use browser::session::Device;
+#[cfg(target_arch = "wasm32")]
+use browser::{catalog, form, session};
 use eframe::egui;
 use egui::{Rect, Ui, vec2};
 use preferences::{Preferences, View};
+#[cfg(not(target_arch = "wasm32"))]
 use session::{Device, Job, Tab};
 use state::State;
+#[cfg(target_arch = "wasm32")]
+use status::Tab;
 use std::collections::BTreeMap;
 use style::*;
 
 // egui subtracts one predicted frame. Polls need the full delay or they
 // keep scheduling immediate repaints until the deadline actually arrives.
+#[cfg(not(target_arch = "wasm32"))]
 fn wake_after(ctx: &egui::Context, delay: Duration) {
     let frame = ctx.input(|i| Duration::from_secs_f32(i.predicted_dt));
     ctx.request_repaint_after(delay + frame);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn open(key: Option<NewKey>, path: Option<PathBuf>) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -80,20 +106,24 @@ pub fn open(key: Option<NewKey>, path: Option<PathBuf>) -> Result<()> {
     )
     .map_err(|e| anyhow::anyhow!("{e}"))
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn defaults() -> NewKey {
     match Cli::parse_from(["rsk-emu", "start"]).cmd {
         Some(Cmd::Start(k)) => k,
         _ => unreachable!(),
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn text(p: &Option<PathBuf>) -> String {
     p.as_ref()
         .map(|p| p.display().to_string())
         .unwrap_or_default()
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn path(s: &str) -> Option<PathBuf> {
     (!s.is_empty()).then(|| s.into())
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn field(s: &str) -> Option<String> {
     (!s.trim().is_empty()).then(|| s.trim().to_owned())
 }
@@ -139,34 +169,49 @@ enum Page {
     New,
     Library,
     Key(PathBuf),
+    #[cfg(not(target_arch = "wasm32"))]
     Report,
 }
 #[derive(Default)]
 struct Desktop {
+    #[cfg(target_arch = "wasm32")]
+    ctx: egui::Context,
     page: Page,
     prefs: Preferences,
     settings: Option<Preferences>,
     notice: String,
     logo: Option<egui::TextureHandle>,
     library: catalog::Browser,
+    #[cfg(not(target_arch = "wasm32"))]
     profiles: Option<profiles::Picker>,
     devices: BTreeMap<PathBuf, Device>,
     last: Option<PathBuf>,
     draft: form::Draft,
     preview: Option<board::Kind>,
+    #[cfg(not(target_arch = "wasm32"))]
     opening: Option<dialogs::Recording>,
+    #[cfg(not(target_arch = "wasm32"))]
     report: Option<inspector::Inspector>,
+    #[cfg(not(target_arch = "wasm32"))]
     doctor: Value,
+    #[cfg(not(target_arch = "wasm32"))]
     connection: connection::Connection,
+    #[cfg(not(target_arch = "wasm32"))]
     checking: Option<Job<Value>>,
+    #[cfg(not(target_arch = "wasm32"))]
     scan: Option<Job<sidebar::Discovery>>,
     saved: Value,
+    #[cfg(not(target_arch = "wasm32"))]
     resume: Option<String>,
+    #[cfg(not(target_arch = "wasm32"))]
     startup: Option<Instant>,
+    #[cfg(not(target_arch = "wasm32"))]
     scan_error: String,
+    #[cfg(not(target_arch = "wasm32"))]
     next: Option<Instant>,
 }
 impl Desktop {
+    #[cfg(not(target_arch = "wasm32"))]
     fn new(key: Option<NewKey>, initial: Option<PathBuf>) -> Self {
         let create = key.is_some();
         let mut key = key.unwrap_or_else(defaults);
@@ -198,11 +243,13 @@ impl Desktop {
             d.settings = false;
             d.confirm = None;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if !self.current(&path)
             && let Some(d) = self.devices.get_mut(&path)
         {
             d.reobserve();
         }
+        #[cfg(not(target_arch = "wasm32"))]
         self.devices
             .entry(path.clone())
             .or_insert_with(|| Device::new(path.clone()));
@@ -212,6 +259,7 @@ impl Desktop {
     fn current(&self, path: &Path) -> bool {
         matches!(&self.page,Page::Key(p) if p==path)
     }
+    #[cfg(not(target_arch = "wasm32"))]
     fn refresh(&mut self, ctx: &egui::Context) {
         if let Some(result) = Job::take(&mut self.scan) {
             match result {
@@ -336,10 +384,13 @@ impl Desktop {
             line(ui, inset(edge, 12.));
             ui.add_space(12.);
             let on_key = matches!(self.page, Page::Key(_));
+            #[cfg(not(target_arch = "wasm32"))]
             let running = self.running().is_some();
             for (name, glyph, target, visible) in [
                 ("Key settings", Icon::Settings, Some(Tab::Build), on_key),
+                #[cfg(not(target_arch = "wasm32"))]
                 ("Tests", Icon::Test, Some(Tab::Tests), on_key),
+                #[cfg(not(target_arch = "wasm32"))]
                 ("Recordings", Icon::Folder, None, running),
                 ("Library", Icon::Profiles, None, true),
             ] {
@@ -376,7 +427,10 @@ impl Desktop {
                             }
                         }
                     } else if glyph == Icon::Folder {
-                        self.opening = Some(Default::default());
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            self.opening = Some(Default::default());
+                        }
                     } else {
                         if on_key && let Some(id) = self.selected_id().map(str::to_owned) {
                             self.library.focus(id);
@@ -385,12 +439,14 @@ impl Desktop {
                     }
                 }
             }
+            #[cfg(not(target_arch = "wasm32"))]
             if running && self.report.is_some() {
                 let a = band(ui, 38.);
                 if link(ui, inset(a, 20.), "Recorded session") {
                     self.page = Page::Report;
                 }
             }
+            #[cfg(not(target_arch = "wasm32"))]
             if !self.scan_error.is_empty() {
                 ui.colored_label(tone(ui, BAD), &self.scan_error);
             }
@@ -420,28 +476,43 @@ impl Desktop {
         } else {
             label(ui, row(usb, 14., 34.), "Host connection", body(), INK);
         }
-        let a = row(usb, 62., 30.);
-        icon(ui, a.left_center() + vec2(8., 0.), Icon::Usb, BLUE);
-        label(ui, rest(a, 24.), "USB/IP diagnostics", small(), BLUE);
-        let check = click(ui, a, "usb", "USB/IP diagnostics");
-        if check.has_focus() {
-            outline(ui, a, BLUE);
-        }
-        if check.clicked() {
-            self.check_usb(ui.ctx());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let a = row(usb, 62., 30.);
+            icon(ui, a.left_center() + vec2(8., 0.), Icon::Usb, BLUE);
+            label(ui, rest(a, 24.), "USB/IP diagnostics", small(), BLUE);
+            let check = click(ui, a, "usb", "USB/IP diagnostics");
+            if check.has_focus() {
+                outline(ui, a, BLUE);
+            }
+            if check.clicked() {
+                self.check_usb(ui.ctx());
+            }
         }
         vertical(ui, r);
     }
     fn show(&mut self, ui: &mut Ui) {
+        #[cfg(target_arch = "wasm32")]
+        if ui.max_rect().width() < 940. || ui.max_rect().height() < 640. {
+            self.mobile(ui);
+            return;
+        }
         let content = self.shell(ui);
+        self.content(ui, content);
+    }
+    fn content(&mut self, ui: &mut Ui, content: Rect) {
         if matches!(self.page, Page::Key(_)) && self.prefs.view == View::Focus {
             self.focus_keys(ui, content);
         }
         match &self.page {
+            #[cfg(not(target_arch = "wasm32"))]
             Page::Focus if self.startup.is_some() => {
                 board::dots(ui, content, self.prefs.grid);
             }
             Page::Focus => self.empty_focus(ui, content),
+            #[cfg(target_arch = "wasm32")]
+            Page::Library => self.browser_library(ui, content),
+            #[cfg(not(target_arch = "wasm32"))]
             Page::Library => {
                 let mut area = child(ui, "library", inset(content.shrink(16.), 8.));
                 if let Some(p) = egui::ScrollArea::vertical()
@@ -481,19 +552,26 @@ impl Desktop {
                     0,
                     egui::Color32::from_rgba_unmultiplied(11, 15, 21, 112),
                 );
-                if self.draft.show(ui, content, &self.doctor, self.prefs.pico) {
+                #[cfg(not(target_arch = "wasm32"))]
+                let close = self.draft.show(ui, content, &self.doctor, self.prefs.pico);
+                #[cfg(target_arch = "wasm32")]
+                let close = self.draft.show(ui, content, &self.saved);
+                if close {
                     if let Some(d) = self.running() {
                         self.select(d.path.clone());
                     } else {
                         self.draft = form::Draft::new_key(self.prefs);
                         self.page = Page::Focus;
                     }
-                } else if let Some(kind) = self.draft.browse.take() {
-                    if kind == library::Kind::Profile {
-                        self.profiles = Some(profiles::Picker::list(ui.ctx()));
-                    } else {
-                        self.library.browse(kind);
-                        self.page = Page::Library;
+                } else {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(kind) = self.draft.browse.take() {
+                        if kind == library::Kind::Profile {
+                            self.profiles = Some(profiles::Picker::list(ui.ctx()));
+                        } else {
+                            self.library.browse(kind);
+                            self.page = Page::Library;
+                        }
                     }
                 }
             }
@@ -531,6 +609,7 @@ impl Desktop {
                             "Read only"
                         });
                         let actions = tail(bar, 270.);
+                        #[cfg(not(target_arch = "wasm32"))]
                         if button(
                             &mut area,
                             tail(actions, 133.),
@@ -622,6 +701,7 @@ impl Desktop {
                     });
                 }
             }
+            #[cfg(not(target_arch = "wasm32"))]
             Page::Report => {
                 if let Some(view) = &mut self.report {
                     view.density(self.prefs.compact);
@@ -629,10 +709,12 @@ impl Desktop {
                 }
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         self.profile_picker(ui.ctx());
     }
 }
 impl eframe::App for Desktop {
+    #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.connection.shutdown();
         if let Some(id) = self.selected_id()
@@ -642,12 +724,21 @@ impl eframe::App for Desktop {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        #[cfg(target_arch = "wasm32")]
+        let pressed = self.begin_frame(ctx);
         let previous = self.prefs.view;
+        #[cfg(not(target_arch = "wasm32"))]
         self.refresh(ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ctx.style().visuals.panel_fill))
             .show(ctx, |ui| self.show(ui));
+        #[cfg(target_arch = "wasm32")]
+        self.finish_frame(pressed);
         if self.prefs.view != previous {
             self.save_settings();
         }

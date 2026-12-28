@@ -230,7 +230,7 @@ impl Desktop {
         let mut library = None;
         let mut build = false;
         let modal = dialog(ctx, ("key-settings", &d.path)).show(ctx, |ui| {
-            ui.set_width(562.);
+            ui.set_width(dialog_width(ctx, 562.));
             if modal_title(ui, &format!("Key settings · {}", d.name())) {
                 d.settings = false;
             }
@@ -272,7 +272,7 @@ impl Desktop {
                         let old = pico;
                         dropdown(
                             ui,
-                            field_rect(a, 208.),
+                            field_rect(a, 208_f32.min(a.width() * 0.54)),
                             "button-board",
                             if pico { "Token2 Pico" } else { "RP2350-One" },
                             |ui| {

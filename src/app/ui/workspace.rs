@@ -28,13 +28,15 @@ impl Destructive {
             Self::Restore => {
                 "Disconnect USB, discard changes to this temporary key and restart from its initial state?"
             }
-            Self::Stop if session::enabled(&d.status, "restore") => {
+            Self::Stop
+                if session::enabled(&d.status, "restore") || d.status["temporary"] == true =>
+            {
                 "Disconnect USB and stop this key? Its temporary state will be deleted."
             }
             Self::Stop => "Disconnect USB and stop this key? Its store will remain on disk.",
         };
         let modal = dialog(ctx, (&d.path, op)).show(ctx, |ui| {
-            ui.set_width(422.);
+            ui.set_width(dialog_width(ctx, 422.));
             if modal_title(ui, name) {
                 d.confirm = None;
             }
@@ -107,6 +109,7 @@ pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
             ui.spacing_mut().interact_size.y = 34.;
             ui.spacing_mut().button_padding = vec2(12., 7.);
             ui.style_mut().visuals.button_frame = false;
+            #[cfg(not(target_arch = "wasm32"))]
             if menu_item(ui, "Tests & recordings", Icon::Test, false) {
                 d.tab = Tab::Tests;
                 ui.close();
@@ -266,9 +269,14 @@ pub(super) fn heading(ui: &Ui, d: &Device, r: Rect, font: egui::FontId) -> Rect 
 pub(super) fn toolbar(ui: &mut Ui, d: &mut Device, r: Rect) -> Rect {
     line(ui, r);
     let a = inset(row(r, 16., 35.), 24.);
-    let mut x = actions(ui, d, a);
+    let x = actions(ui, d, a);
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut x = x;
+    #[cfg(not(target_arch = "wasm32"))]
     let rec = d.status["record"].is_string();
+    #[cfg(not(target_arch = "wasm32"))]
     let w = if rec { 118. } else { 96. };
+    #[cfg(not(target_arch = "wasm32"))]
     if x > w + 350. && d.active() {
         let b = cell(a, x - w, w);
         if button(
@@ -420,6 +428,7 @@ fn tabs(ui: &mut Ui, d: &mut Device, r: Rect) {
         (Tab::Workspace, "Board"),
         (Tab::Events, "Events"),
         (Tab::Build, "Device & build"),
+        #[cfg(not(target_arch = "wasm32"))]
         (Tab::Tests, "Tests & recordings"),
     ] {
         let text = if tab == Tab::Events {
@@ -470,10 +479,15 @@ pub(super) fn input_id(d: &Device) -> (Option<&str>, Option<u64>, Option<u64>) {
 pub(super) fn point(r: Rect, p: egui::Pos2) -> [u32; 2] {
     let rel = (p - r.min) / r.size();
     let coord = |f: f32, size: usize| ((f * size as f32) as u32).min(size as u32 - 1);
-    [coord(rel.x, panel::WIDTH), coord(rel.y, panel::HEIGHT)]
+    [
+        coord(rel.x, usize::from(rsk_ui::PANEL_W)),
+        coord(rel.y, usize::from(rsk_ui::PANEL_H)),
+    ]
 }
 pub(super) fn boot_info(s: &Value) -> String {
-    if s["ready"] == true {
+    if cfg!(target_arch = "wasm32") {
+        "USB bootloader".into()
+    } else if s["ready"] == true {
         "picotool info -a".into()
     } else if s["host"] == false {
         format!("127.0.0.1:{} · rsk-emu", value(&s["export_port"]))
@@ -659,6 +673,7 @@ pub(super) fn show(
                 metadata::show(&mut page, &d.status, below(a, 28.));
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         Tab::Tests => tests_tab::show(&mut page, d, a),
     }
     if let Some(item) = d.confirm {

@@ -77,6 +77,11 @@ impl Default for Host {
 }
 
 impl Host {
+    #[cfg(all(feature = "desktop", target_arch = "wasm32"))]
+    pub(crate) fn needs_button(&self) -> bool {
+        self.ceremony.as_ref().is_some_and(Ceremony::needs_button)
+    }
+
     pub fn ready(&self) -> bool {
         matches!(self.stage, Stage::Ready(_))
     }
@@ -98,9 +103,18 @@ impl Host {
     }
 
     pub fn start(&mut self, hc: &mut Hc, r: Request, scalar: [u8; 32]) -> Result<(), String> {
-        let Stage::Ready(link) = &self.stage else {
+        if !self.ready() {
             return Err("the key is not connected yet".into());
+        }
+        let first = self.begin(r, scalar)?;
+        let Stage::Ready(link) = &self.stage else {
+            unreachable!()
         };
+        link.send(hc, &first);
+        Ok(())
+    }
+
+    pub(crate) fn begin(&mut self, r: Request, scalar: [u8; 32]) -> Result<Vec<u8>, String> {
         if self.ceremony.is_some() || self.outcome.is_some() {
             return Err("the key is busy with another request".into());
         }
@@ -116,9 +130,8 @@ impl Host {
             bytes: Some(first.clone()),
             at: 0.,
         });
-        link.send(hc, &first);
         self.ceremony = Some(ceremony);
-        Ok(())
+        Ok(first)
     }
 
     pub fn cancel(&self, hc: &mut Hc) {
@@ -193,42 +206,47 @@ impl Host {
         match event {
             Event::Waiting { person } => self.person = person,
             Event::Reply(mut message) => {
-                let message = rsk_secret::WipeGuard::new(&mut message);
-                self.person = false;
-                let Some(ceremony) = &mut self.ceremony else {
-                    return;
-                };
-                let at = self.now.saturating_sub(self.start) as f64 / 1e6;
-                if let Some(&status) = message.first() {
-                    self.packets.push_back(Packet {
-                        command: self.command,
-                        status: Some(status),
-                        length: message.len(),
-                        bytes: ceremony
-                            .public_reply(self.command, &message)
-                            .then(|| message.to_vec()),
-                        at,
-                    });
-                }
-                match ceremony.reply(&message) {
-                    Ok(Step::Send(next)) => {
-                        self.command = next.first().copied().unwrap_or_default();
-                        self.packets.push_back(Packet {
-                            command: self.command,
-                            status: None,
-                            length: next.len(),
-                            bytes: (!ceremony.private(self.command)).then(|| next.clone()),
-                            at,
-                        });
-                        link.send(hc, &next);
-                    }
-                    Ok(Step::Done(answer)) => self.finish(Ok(answer)),
-                    Err(why) => self.finish(Err(Refused::Key(why))),
+                if let Some(next) = self.reply(&mut message) {
+                    link.send(hc, &next);
                 }
             }
             Event::Broken(why) => self.finish(Err(Refused::Lost(why))),
             Event::Ready | Event::Gone => {}
         }
+    }
+
+    pub(crate) fn reply(&mut self, message: &mut [u8]) -> Option<Vec<u8>> {
+        let message = rsk_secret::WipeGuard::new(message);
+        self.person = false;
+        let ceremony = self.ceremony.as_mut()?;
+        let at = self.now.saturating_sub(self.start) as f64 / 1e6;
+        if let Some(&status) = message.first() {
+            self.packets.push_back(Packet {
+                command: self.command,
+                status: Some(status),
+                length: message.len(),
+                bytes: ceremony
+                    .public_reply(self.command, &message)
+                    .then(|| message.to_vec()),
+                at,
+            });
+        }
+        match ceremony.reply(&message) {
+            Ok(Step::Send(next)) => {
+                self.command = next.first().copied().unwrap_or_default();
+                self.packets.push_back(Packet {
+                    command: self.command,
+                    status: None,
+                    length: next.len(),
+                    bytes: (!ceremony.private(self.command)).then(|| next.clone()),
+                    at,
+                });
+                return Some(next);
+            }
+            Ok(Step::Done(answer)) => self.finish(Ok(answer)),
+            Err(why) => self.finish(Err(Refused::Key(why))),
+        }
+        None
     }
 
     fn finish(&mut self, outcome: Result<Answer, Refused>) {

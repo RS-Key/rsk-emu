@@ -22,6 +22,8 @@ use super::host::Host;
 pub const FLASH: usize = MAX_FLASH_SIZE;
 /// While a core runs, the chip-level checks happen every this many steps.
 const CHECK_EVERY: u64 = 16;
+// Match the desktop Picoem presence pulse in chip time, even on a slow phone.
+const TOUCH_NS: u64 = 500_000_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Power {
@@ -52,6 +54,7 @@ pub struct Session {
     power: Power,
     /// Rebooted on the way into the bootloader, with BOOTSEL held for the bootrom.
     bootsel: bool,
+    press_until: Option<u64>,
     steps: u64,
     next: u64,
     shown: Option<Shown>,
@@ -108,6 +111,7 @@ impl Session {
             host: Host::default(),
             power: Power::On,
             bootsel: false,
+            press_until: None,
             steps: 0,
             next: 0,
             shown: None,
@@ -170,6 +174,12 @@ impl Session {
             self.host.poll(&mut self.hc, now, self.chip.cycles());
             self.next = self.hc.next_event();
         }
+        if self
+            .press_until
+            .is_some_and(|end| now >= end || !self.host.asks_person())
+        {
+            self.release_boot();
+        }
         Ok(None)
     }
 
@@ -193,6 +203,7 @@ impl Session {
             Ok(chip) => self.chip = chip,
             Err(why) => return self.power = Power::Dead(why),
         }
+        self.press_until = None;
         self.chip.press_bootsel(self.bootsel);
         self.hc = Hc::new(self.chip.usb.clone());
         self.power = Power::On;
@@ -222,7 +233,21 @@ impl Session {
         Ok(())
     }
 
+    pub fn approve(&mut self) {
+        if self.host.asks_person() && self.press_until.is_none() {
+            self.chip.press_bootsel(true);
+            self.press_until = Some(self.chip.now_ns() + TOUCH_NS);
+        }
+    }
+
+    fn release_boot(&mut self) {
+        if self.press_until.take().is_some() {
+            self.chip.press_bootsel(false);
+        }
+    }
+
     pub fn cancel(&mut self) {
+        self.release_boot();
         self.host.cancel(&mut self.hc);
         self.next = 0;
     }

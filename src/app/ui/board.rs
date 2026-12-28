@@ -80,6 +80,11 @@ fn picture(ui: &Ui, tex: &TextureHandle, rect: Rect) {
     );
 }
 
+fn orbit_delta(delta: Vec2, height: f32) -> Vec2 {
+    let sensitivity = std::f32::consts::PI / (height * 0.55).max(145.);
+    delta * sensitivity
+}
+
 fn orbit(ui: &mut Ui, d: &mut Device, model: &Model, r: Rect) {
     let res = ui
         .interact(
@@ -89,8 +94,7 @@ fn orbit(ui: &mut Ui, d: &mut Device, model: &Model, r: Rect) {
         )
         .on_hover_cursor(egui::CursorIcon::Grab);
     let (focused, dt, velocity) = ui.input(|i| (i.focused, i.unstable_dt, i.pointer.velocity()));
-    let sensitivity = std::f32::consts::PI / (r.height() * 0.55).max(145.);
-    let rotate = |delta: Vec2| vec2(delta.x, -delta.y) * sensitivity;
+    let rotate = |delta| orbit_delta(delta, r.height());
     let inertia = ui.style().animation_time > 0. && focused && ui.is_enabled();
     if !inertia || res.is_pointer_button_down_on() {
         d.board.spin = Vec2::ZERO;
@@ -138,6 +142,7 @@ fn orbit(ui: &mut Ui, d: &mut Device, model: &Model, r: Rect) {
         picture(ui, tex, r);
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn screen_texture(
     ui: &Ui,
     view: panel::View,
@@ -156,6 +161,12 @@ pub(super) fn screen_texture(
     tex
 }
 
+#[cfg(target_arch = "wasm32")]
+fn splash(ui: &Ui, r: Rect) {
+    fill(ui, r, FIELD);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn splash(ui: &Ui, r: Rect) {
     picture(
         ui,
@@ -216,6 +227,10 @@ fn panel(ui: &mut Ui, d: &mut Device, image: Rect) {
     {
         d.contact = None;
     } else if !pressed {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(p) = input.interact_pointer_pos() {
+            d.drag(workspace::point(image, p));
+        }
         d.touch(ui.ctx(), None);
     }
     if let Some((at, center)) = d.board.ripple.take()

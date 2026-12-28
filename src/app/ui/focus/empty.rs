@@ -6,7 +6,15 @@ use board::Kind;
 
 impl Desktop {
     pub(in super::super) fn empty_focus(&mut self, ui: &mut Ui, r: Rect) {
-        let (stage, side) = layout(r);
+        let saved = !self.saved_keys().is_empty();
+        let height = if saved { 408. } else { 354. };
+        let stacked = cfg!(target_arch = "wasm32") && r.width() < 760.;
+        let (stage, side) = if stacked {
+            let split = (r.height() - height - 38.).max(120.);
+            (row(r, 0., split), inset(below(r, split + 14.), 20.))
+        } else {
+            layout(r)
+        };
         let selected = self.preview.unwrap_or(if self.prefs.pico {
             Kind::Pico
         } else {
@@ -16,8 +24,9 @@ impl Desktop {
         vertical(ui, stage);
         let display = selected == Kind::Display;
         let pico = selected == Kind::Pico;
-        let height = (stage.height() * 0.68).min(580.);
-        let area = Rect::from_center_size(stage.center(), vec2(stage.width() - 96., height));
+        let preview_height = (stage.height() * 0.68).min(580.);
+        let area =
+            Rect::from_center_size(stage.center(), vec2(stage.width() - 96., preview_height));
         board::miniature(ui, area, display, pico, None);
         let caption = |y, text: &str| {
             ui.painter().text(
@@ -28,11 +37,19 @@ impl Desktop {
                 tone(ui, SUB),
             );
         };
-        caption(stage.top() + 38., "Board preview");
-        caption(stage.bottom() - 38., board::face(display, pico).1);
-        let saved = !self.saved_keys().is_empty();
-        let height = if saved { 408. } else { 354. };
-        let panel = row(side, r.center().y - side.top() - height * 0.5, height);
+        let offset = if stacked {
+            (stage.height() * 0.08).min(38.)
+        } else {
+            38.
+        };
+        caption(stage.top() + offset, "Board preview");
+        caption(stage.bottom() - offset, board::face(display, pico).1);
+        let y = if stacked {
+            0.
+        } else {
+            r.center().y - side.top() - height * 0.5
+        };
+        let panel = row(side, y, height);
         label(ui, row(panel, 0., 48.), "No active key", strong(32.), INK);
         label(
             ui,
@@ -89,6 +106,7 @@ impl Desktop {
             if let Some(id) = self.library.selected_device().map(str::to_owned) {
                 self.library.focus(id);
             } else {
+                #[cfg(not(target_arch = "wasm32"))]
                 self.library.browse(library::Kind::Device);
             }
             self.page = Page::Library;

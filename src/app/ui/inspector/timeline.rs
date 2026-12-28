@@ -5,7 +5,14 @@ use super::*;
 use std::collections::BTreeMap;
 
 const LANES: [(&str, egui::Color32); 6] = [
-    ("USB/IP", GOOD),
+    (
+        if cfg!(target_arch = "wasm32") {
+            "USB"
+        } else {
+            "USB/IP"
+        },
+        GOOD,
+    ),
     ("CTAPHID", BLUE),
     ("CCID", VIOLET),
     ("OTP HID", TEAL),
@@ -304,15 +311,16 @@ impl Inspector {
         tools.spacing_mut().interact_size.y = a.height();
         tools.horizontal_centered(|ui| {
             let width = if a.width() > 1100. { 166. } else { 96. };
-            self.dirty |= ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.filter)
-                        .hint_text("Find event")
-                        .margin(egui::Margin::symmetric(8, 7))
-                        .vertical_align(egui::Align::Center)
-                        .desired_width(width),
-                )
-                .changed();
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.filter)
+                    .hint_text("Find event")
+                    .margin(egui::Margin::symmetric(8, 7))
+                    .vertical_align(egui::Align::Center)
+                    .desired_width(width),
+            );
+            #[cfg(target_arch = "wasm32")]
+            browser::text_field(&response);
+            self.dirty |= response.changed();
             combo(
                 "applet",
                 112.,

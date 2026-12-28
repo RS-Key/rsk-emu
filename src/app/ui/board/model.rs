@@ -254,6 +254,10 @@ impl Model {
                 }
             }
         };
+        if cfg!(target_arch = "wasm32") {
+            paint(0, &mut image.pixels);
+            return image;
+        }
         let strips = if w * h < 300_000 {
             1
         } else {

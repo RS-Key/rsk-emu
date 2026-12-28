@@ -35,6 +35,7 @@ impl State {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Starting => "starting",

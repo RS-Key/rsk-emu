@@ -3,8 +3,11 @@
 
 //! Only fixed, data-free views can be identified by a complete pixel match.
 use super::*;
+#[cfg(not(target_arch = "wasm32"))]
 use rsk_ui::theme::Theme;
+#[cfg(not(target_arch = "wasm32"))]
 use rsk_ui::{AppsView, ConfirmPrompt, HomeView, Screen, StatusKind, TabView};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
@@ -16,6 +19,7 @@ pub enum Tab {
     Settings,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum View {
     Tab(Tab),
@@ -31,6 +35,7 @@ impl Tab {
         serde_json::from_value(row.get("tab")?.clone()).ok()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn identify(bytes: &[u8], theme: Theme) -> Option<Self> {
         [Self::Home, Self::Passkeys, Self::Apps, Self::Settings]
             .into_iter()
@@ -38,6 +43,7 @@ impl Tab {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl View {
     pub fn pixels(self, theme: Theme) -> &'static [u8] {
         type Image = OnceLock<Vec<u8>>;
@@ -107,5 +113,24 @@ impl View {
             .into_iter()
             .flat_map(u16::to_be_bytes)
             .collect()
+    }
+}
+
+pub fn event_theme(row: &Value) -> rsk_ui::theme::Theme {
+    use rsk_ui::theme::Theme;
+    row["panel_theme"]
+        .as_u64()
+        .and_then(|id| usize::try_from(id).ok())
+        .and_then(|id| Theme::ALL.get(id).copied())
+        .filter(|&theme| theme != Theme::Custom)
+        .unwrap_or_else(|| Theme::from_light(row["light_panel"] == true))
+}
+
+pub fn record_theme(row: &mut Value, theme: rsk_ui::theme::Theme) {
+    use rsk_ui::theme::Theme;
+    match theme {
+        Theme::Dark | Theme::Custom => {}
+        Theme::Light => row["light_panel"] = json!(true),
+        _ => row["panel_theme"] = json!(theme as u8),
     }
 }

@@ -24,12 +24,12 @@ function committed(tx) {
 
 // Two tabs on one key would overwrite each other's flash. The lock lasts as long
 // as the worker does.
-export function holdBoard() {
-  return new Promise((resolve) => {
-    navigator.locks.request(NAME, { ifAvailable: true }, (lock) => {
+export function holdBoard(name = NAME) {
+  return new Promise((resolve, reject) => {
+    navigator.locks.request(name, { ifAvailable: true }, (lock) => {
       resolve(lock !== null);
       return lock && new Promise(() => {});
-    });
+    }).catch(reject);
   });
 }
 

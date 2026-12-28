@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 RS-Key contributors
 
-//! The display board for a browser tab: what the page's worker calls. Everything
+//! The virtual board for a browser tab: what the page's worker calls. Everything
 //! behind it is ordinary Rust, tested on the host.
+
+#[cfg(all(feature = "desktop", target_arch = "wasm32"))]
+#[path = "../../src/app/browser.rs"]
+mod desktop;
+#[cfg(all(feature = "desktop", target_arch = "wasm32"))]
+mod native;
+#[cfg(all(feature = "desktop", target_arch = "wasm32"))]
+#[path = "../../src/store.rs"]
+mod store;
 
 mod ctap;
 mod finger;
@@ -420,6 +429,11 @@ impl Board {
 
     pub fn button(&mut self, down: bool) {
         self.0.press_button(down);
+    }
+
+    /// Confirm the current request with BOOT on a button board.
+    pub fn approve(&mut self) {
+        self.0.approve();
     }
 
     pub fn power_cycle(&mut self) {

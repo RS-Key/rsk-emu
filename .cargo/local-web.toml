@@ -12,6 +12,10 @@ RSK_EMU_CONFIG = { value = ".cargo/local-web.toml", relative = true, force = tru
 rsk-crypto = { path = "../RS-Key/crates/rsk-crypto" }
 rsk-fido = { path = "../RS-Key/crates/rsk-fido" }
 rsk-led = { path = "../RS-Key/crates/rsk-led" }
+rsk-store = { path = "../RS-Key/crates/rsk-store" }
+rsk-sdk = { path = "../RS-Key/crates/rsk-sdk" }
+rsk-ui = { path = "../RS-Key/crates/rsk-ui" }
+rsk-fs = { path = "../RS-Key/crates/rsk-fs" }
 rsk-secret = { path = "../RS-Key/crates/rsk-secret" }
 rsk-usb = { path = "../RS-Key/crates/rsk-usb" }
 
@@ -19,3 +23,4 @@ rsk-usb = { path = "../RS-Key/crates/rsk-usb" }
 crypto-bigint = { path = "../RS-Key/third_party/crypto-bigint" }
 p256 = { path = "../RS-Key/third_party/p256" }
 p384 = { path = "../RS-Key/third_party/p384" }
+sequential-storage = { path = "../RS-Key/third_party/sequential-storage" }

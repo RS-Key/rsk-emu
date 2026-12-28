@@ -578,39 +578,16 @@ impl Draft {
             }
         }
         let busy = self.busy();
-        let size = vec2((r.width() - 40.).min(950.), (r.height() - 26.).min(676.));
-        let center = egui::pos2(
-            r.center().x,
-            ui.ctx().screen_rect().center().y.max(r.top() + size.y / 2.),
-        );
-        let r = Rect::from_center_size(center, size);
-        ui.painter().rect_filled(r, 16, tone(ui, BG));
-        ui.painter().rect_stroke(
+        let draft::Layout {
+            mut page,
             r,
-            16,
-            egui::Stroke::new(1_f32, tone(ui, BORDER)),
-            egui::StrokeKind::Inside,
-        );
-        let r = r.shrink(1.);
-        let mut page = child(ui, "draft", r);
-        if busy {
-            page.disable();
-        }
-        let short = r.height() < 640.;
-        let top = row(r, 0., if short { 52. } else { 69. });
-        label(&page, inset(top, 25.), "New virtual key", strong(20.), INK);
-        let close = tool(
-            &mut page,
-            tail(inset(top, 16.), 34.).shrink2(vec2(0., 16.)),
-            "Close",
-            Icon::Close,
-        )
-        .clicked();
-        line(&page, top);
-        let foot = if short { 54. } else { 66. };
-        let area = row(r, top.height(), r.height() - top.height() - foot);
-        let width = (area.width() * 0.42).min(area.width() - 518.);
-        let picture = cell(area, 0., width);
+            area,
+            picture,
+            width,
+            foot,
+            close,
+            short,
+        } = draft::layout(ui, r, busy);
         if self.preview.is_some() || self.profile.is_empty() && self.restore.is_empty() {
             board::preview(
                 &page,
@@ -691,34 +668,18 @@ impl Draft {
         line(ui, area);
         let bar = inset(footer(r, foot), 20.);
         let save = self.persistent && self.store.is_empty();
-        let width = if save { 316. } else { 188. };
-        let actions = tail(row(bar, (foot - 35.) / 2., 35.), width);
-        let cancel = control(
+        let draft::Actions {
+            cancel,
+            create,
+            launch,
+            summary,
+        } = draft::actions(
             &mut page,
-            cell(actions, 0., 72.),
-            "Cancel",
-            Icon::None,
-            RAISED,
-        )
-        .clicked();
-        let mut start_ui = child(&mut page, "start", rest(actions, 80.));
-        if self.task.is_some() || plan.is_err() {
-            start_ui.disable();
-        }
-        let create =
-            save && button(&mut start_ui, cell(actions, 80., 76.), "Create", Icon::None).clicked();
-        let launch = control(
-            &mut start_ui,
-            tail(actions, if save { 152. } else { 108. }),
-            if save {
-                "Create and start"
-            } else {
-                "Start key"
-            },
-            Icon::Add,
-            PRIMARY,
-        )
-        .clicked();
+            bar,
+            foot,
+            save,
+            self.task.is_some() || plan.is_err(),
+        );
         if (create || launch)
             && let Ok(k) = plan
         {
@@ -731,7 +692,6 @@ impl Draft {
                 Job::spawn(ui.ctx(), move || finish(k, save, launch)),
             );
         }
-        let summary = cell(bar, 0., bar.width() - width - 12.);
         if self.task.is_some() {
             label(ui, summary, self.activity, body(), SUB);
         } else if !error.is_empty() {

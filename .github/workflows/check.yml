@@ -164,6 +164,18 @@ jobs:
           cargo install --locked wasm-bindgen-cli --version 0.2.129
           PATH="$binaryen/bin:$PATH" cargo emu web
           node web/test/boot.mjs target/web target/display.uf2
+          RSK_EMU_DISPLAY_UF2=target/display.uf2 PATH="$binaryen/bin:$PATH" cargo emu web-desktop
+          node web/test/desktop.mjs target/web-desktop
+          nix develop "$src" --no-write-lock-file -c picotool uf2 convert -t elf target/rsk-emu/images/button.elf target/button.uf2
+          node web/test/button.mjs target/web-desktop target/button.uf2
+          node web/test/boot.mjs target/web-desktop target/web-desktop/display.uf2
+      - name: Save the static desktop application
+        if: matrix.runner == 'ubuntu-24.04'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rsk-emu-web-desktop
+          path: target/web-desktop/
+          if-no-files-found: error
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: matrix.runner == 'ubuntu-24.04'
         with:

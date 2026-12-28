@@ -61,6 +61,7 @@ impl Phase {
 }
 
 impl Inspector {
+    #[cfg(not(target_arch = "wasm32"))]
     fn reconstruction(&self) -> Option<panel::View> {
         use panel::View;
         let index = self.selected?;
@@ -129,13 +130,18 @@ impl Inspector {
         } else {
             stream::title(event)
         };
-        let historical = if !live && display {
-            self.reconstruction()
-        } else {
-            None
+        #[cfg(not(target_arch = "wasm32"))]
+        let rebuilt = {
+            let historical = if !live && display {
+                self.reconstruction()
+            } else {
+                None
+            };
+            let theme = panel::event_theme(event);
+            historical.map(|view| board::screen_texture(ui, view, theme))
         };
-        let theme = panel::event_theme(event);
-        let rebuilt = historical.map(|view| board::screen_texture(ui, view, theme));
+        #[cfg(target_arch = "wasm32")]
+        let rebuilt: Option<TextureHandle> = None;
         let lcd_frame = if live { screen } else { rebuilt.as_ref() };
         let tag = if live && display && screen.is_some() {
             "Live display"

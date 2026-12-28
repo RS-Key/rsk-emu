@@ -50,9 +50,11 @@ impl Default for Preferences {
         }
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 const FILE: &str = "desktop.toml";
 
 impl Preferences {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load(root: &Path) -> Result<Self> {
         let path = root.join(FILE);
         if !path.try_exists()? {
@@ -68,6 +70,7 @@ impl Preferences {
         ensure!((20..=10000).contains(&p.hold_ms), "Invalid hold duration");
         Ok(p)
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn save(&self, root: &Path) -> Result<()> {
         use std::io::Write;
         store::private(root)?;
@@ -104,6 +107,7 @@ enum Pane {
     Appearance,
     Controls,
     Defaults,
+    #[cfg(not(target_arch = "wasm32"))]
     Usb,
     Licenses,
 }
@@ -112,18 +116,13 @@ const FIELD_WIDTH: f32 = 240.;
 
 fn choice<T: Copy + PartialEq>(ui: &mut Ui, name: &str, current: &mut T, choices: &[(T, &str)]) {
     let r = band(ui, ROW);
-    label(
-        ui,
-        cell(r, 0., r.width() - FIELD_WIDTH - 12.),
-        name,
-        body(),
-        INK,
-    );
+    let width = FIELD_WIDTH.min(r.width() * 0.49);
+    label(ui, cell(r, 0., r.width() - width - 12.), name, body(), INK);
     let text = choices
         .iter()
         .find(|(t, _)| t == current)
         .map_or("Custom", |(_, s)| *s);
-    dropdown(ui, field_rect(r, FIELD_WIDTH), name, text, |ui| {
+    dropdown(ui, field_rect(r, width), name, text, |ui| {
         for &(value, label) in choices {
             ui.selectable_value(current, value, label);
         }
@@ -131,11 +130,13 @@ fn choice<T: Copy + PartialEq>(ui: &mut Ui, name: &str, current: &mut T, choices
     line(ui, r);
 }
 impl Desktop {
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn save_settings(&mut self) {
         if let Err(e) = library::root().and_then(|root| self.prefs.save(&root)) {
             self.notice = format!("Could not save desktop settings: {e}");
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn check_usb(&mut self, ctx: &egui::Context) {
         if self.checking.is_none() {
             self.checking = Some(Job::spawn(ctx, || Ok(host::doctor())));
@@ -169,9 +170,10 @@ impl Desktop {
                 );
                 let zoom = band(ui, ROW);
                 label(ui, zoom, "Board zoom", body(), INK);
-                ui.spacing_mut().slider_width = FIELD_WIDTH - 64.;
+                let width = FIELD_WIDTH.min(zoom.width() - 96.);
+                ui.spacing_mut().slider_width = width - 64.;
                 ui.place(
-                    field_rect(zoom, FIELD_WIDTH),
+                    field_rect(zoom, width),
                     egui::Slider::new(&mut prefs.zoom, 60..=160)
                         .step_by(10.)
                         .suffix("%"),
@@ -200,22 +202,25 @@ impl Desktop {
                 let a = band(ui, ROW);
                 switch(ui, a, "Keyboard shortcuts", &mut prefs.shortcuts);
                 line(ui, a);
-                choice(
-                    ui,
-                    "Hold duration",
-                    &mut prefs.hold_ms,
-                    &[
-                        (500, "500 ms"),
-                        (1000, "1000 ms"),
-                        (1500, "1500 ms"),
-                        (2000, "2000 ms"),
-                        (3000, "3000 ms"),
-                    ],
-                );
-                ui.add_space(12.);
-                ui.weak(
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    choice(
+                        ui,
+                        "Hold duration",
+                        &mut prefs.hold_ms,
+                        &[
+                            (500, "500 ms"),
+                            (1000, "1000 ms"),
+                            (1500, "1500 ms"),
+                            (2000, "2000 ms"),
+                            (3000, "3000 ms"),
+                        ],
+                    );
+                    ui.add_space(12.);
+                    ui.weak(
                     "Hold applies to idle button gestures. On the display, hold the pointer down.",
                 );
+                }
                 ui.add_space(12.);
                 ui.label("1 Focus    2 Workbench    3 Timeline    R Rotate    T Theme");
                 ui.label("Space confirms the selected button key when it is waiting.");
@@ -232,6 +237,7 @@ impl Desktop {
                         (Some(View::Timeline), "Timeline"),
                     ],
                 );
+                #[cfg(not(target_arch = "wasm32"))]
                 choice(
                     ui,
                     "Backend",
@@ -250,6 +256,7 @@ impl Desktop {
                 ui.add_space(12.);
                 ui.weak("The button board choice changes the model only.");
             }
+            #[cfg(not(target_arch = "wasm32"))]
             Pane::Usb => {
                 let a = band(ui, 48.);
                 label(ui, a, "USB/IP diagnostics", body(), INK);
@@ -273,7 +280,7 @@ impl Desktop {
             return;
         };
         let modal = dialog(ctx, "desktop-settings").show(ctx, |ui| {
-            ui.set_width(570.);
+            ui.set_width(dialog_width(ctx, 570.));
             ui.spacing_mut().interact_size.y = 32.;
             if modal_title(ui, "Emulator settings") {
                 self.settings = None;
@@ -281,16 +288,31 @@ impl Desktop {
             let id = ui.id().with("settings-pane");
             let mut pane = ui.data(|d| d.get_temp::<Pane>(id)).unwrap_or_default();
             let strip = band(ui, 42.);
+            let narrow = strip.width() < 420.;
             tabs(
                 ui,
                 strip,
                 &mut pane,
                 &[
-                    (Pane::Appearance, "Appearance"),
-                    (Pane::Controls, "Controls"),
-                    (Pane::Defaults, "New key defaults"),
+                    (
+                        Pane::Appearance,
+                        if narrow { "Theme" } else { "Appearance" },
+                    ),
+                    (Pane::Controls, if narrow { "Input" } else { "Controls" }),
+                    (
+                        Pane::Defaults,
+                        if narrow {
+                            "Defaults"
+                        } else {
+                            "New key defaults"
+                        },
+                    ),
+                    #[cfg(not(target_arch = "wasm32"))]
                     (Pane::Usb, "USB/IP"),
-                    (Pane::Licenses, "Font licenses"),
+                    (
+                        Pane::Licenses,
+                        if narrow { "Fonts" } else { "Font licenses" },
+                    ),
                 ],
             );
             ui.data_mut(|d| d.insert_temp(id, pane));
@@ -309,6 +331,11 @@ impl Desktop {
                     ..Default::default()
                 };
             }
+            let footer = if footer.width() < 356. {
+                band(ui, 36.)
+            } else {
+                footer
+            };
             if button(
                 ui,
                 cell(footer, footer.width() - 222., 78.),
@@ -329,6 +356,7 @@ impl Desktop {
             .clicked()
             {
                 prefs.view = self.prefs.view;
+                #[cfg(not(target_arch = "wasm32"))]
                 self.draft.apply_defaults(self.prefs, prefs);
                 self.prefs = prefs;
                 prefs.apply(ctx);

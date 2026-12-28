@@ -4,15 +4,12 @@
 // The board's own thread. It runs short slices, so that a touch or a cancel from
 // the page is never more than one slice away.
 
-import init, { Board, Call, State, Verdict, Verification } from "./rsk_emu.js";
+import init, { Board, State } from "./rsk_emu.js";
+import { advance, paint, resetClock } from "./clock.js";
+import { copy, request } from "./ceremony.js";
 import * as wasm from "./rsk_emu.js";
 import { holdBoard, open } from "./storage.js";
 
-const SLICE_MS = 12;
-const STEPS = 2000;
-// Time the board may owe after a slow spell; the rest is dropped, not raced.
-const DEBT_MS = 100;
-const FRAME_MS = 16;
 const REPORT_MS = 500;
 // Flash is saved once it has been quiet this long, or after this much writing.
 const QUIET_MS = 400;
@@ -21,9 +18,6 @@ const LATEST_MS = 3000;
 let store;
 let board;
 let rom;
-let debt = 0;
-let last = 0;
-let frameAt = 0;
 let report = { at: 0, ran: 0, speed: 1, sent: "" };
 const dirty = new Set();
 let fuses = null;
@@ -47,9 +41,7 @@ function boot(image, kept = {}) {
   const next = new Board(rom, image, random(32), random(8), kept.flash, kept.fuses);
   unplug("the board was replaced");
   board = next;
-  debt = 0;
-  last = performance.now();
-  report = { at: last, ran: 0, speed: 1, sent: "" };
+  report = { at: resetClock(), ran: 0, speed: 1, sent: "" };
 }
 
 function unplug(why) {
@@ -66,70 +58,12 @@ function settle(outcome) {
   post("outcome", { id, outcome });
 }
 
-function copy(o) {
-  switch (o.verdict) {
-    case Verdict.Created: {
-      const c = o.created();
-      return {
-        created: {
-          id: c.id,
-          authData: c.auth_data,
-          algorithm: c.algorithm,
-          publicKey: c.public_key,
-          attestationObject: o.attestation_object(current.attested),
-        },
-      };
-    }
-    case Verdict.Asserted:
-      return {
-        assertions: Array.from({ length: o.count }, (_, i) => {
-          const a = o.assertion(i);
-          return {
-            id: a.credential,
-            authData: a.auth_data,
-            signature: a.signature,
-            user: a.user,
-            userName: a.user_name,
-          };
-        }),
-      };
-    case Verdict.Status:
-      return { status: o.status };
-    case Verdict.NoVerification:
-      return { noVerification: true };
-    case Verdict.TooLarge:
-      return { tooLarge: true };
-    default:
-      return { lost: o.message };
-  }
-}
-
 function serve() {
   const outcome = board.outcome();
-  if (outcome && current) settle(copy(outcome));
+  if (outcome && current) settle(copy(outcome, current));
   if (current || !calls.length || board.state !== State.Ready) return;
   current = calls.shift();
-  const { hash, rpId, credentials, verification } = current;
-  const verify = Verification[verification];
-  let call;
-  if (current.create) {
-    const { rpName, user, algorithms, discoverable } = current.create;
-    call = Call.create(
-      hash,
-      rpId,
-      rpName,
-      user.id,
-      user.name,
-      user.displayName,
-      new Int32Array(algorithms),
-      discoverable,
-      verify,
-    );
-  } else {
-    call = Call.get(hash, rpId, verify);
-  }
-  for (const id of credentials) call.list(id);
-  board.start(call, random(32));
+  board.start(request(current), random(32));
 }
 
 function collect(now) {
@@ -186,27 +120,17 @@ function slice() {
   if (board) {
     try {
       const now = performance.now();
-      debt = Math.min(debt + now - last, DEBT_MS);
-      last = now;
-      while (debt > 0.05 && performance.now() - now < SLICE_MS) {
-        const ran = board.run(debt, STEPS);
-        if (!ran) break;
-        debt -= ran;
-        report.ran += ran;
-      }
+      const { elapsed, behind } = advance(board, now);
+      report.ran += elapsed;
       serve();
       collect(now);
-      if (now - frameAt >= FRAME_MS) {
-        const frame = board.frame();
-        frameAt = now;
-        if (frame) post("frame", { pixels: frame.buffer }, [frame.buffer]);
-      }
+      paint(board, now, post);
       const state = board.state;
       if (now - report.at >= REPORT_MS || state !== report.sent) tell(now);
       if (dirty.size || fuses) {
         if (now - changedAt >= QUIET_MS || now - dirtyAt >= LATEST_MS) save();
       }
-      wait = state === State.Dead ? REPORT_MS : debt > 0.05 ? 0 : 4;
+      wait = state === State.Dead ? REPORT_MS : behind ? 0 : 4;
     } catch (error) {
       fail(error);
     }

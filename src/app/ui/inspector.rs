@@ -39,6 +39,7 @@ impl Inspector {
             self.reveal();
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_report(path: &Path) -> Result<Self> {
         let mut data = report::load(path)?;
         let mut rows: VecDeque<Value> = serde_json::from_value(data["events"].take())?;
@@ -78,12 +79,14 @@ impl Inspector {
     pub fn reveal(&mut self) {
         self.reveal = true;
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn cursor(&self) -> u64 {
         self.cursor
     }
     pub fn len(&self) -> usize {
         self.rows.len()
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn last_cycle(&self) -> Option<&Value> {
         self.rows
             .iter()
@@ -679,6 +682,7 @@ fn event_row(ui: &Ui, r: Rect, v: Option<&Value>) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn events(
     address: &Path,
     session: &str,

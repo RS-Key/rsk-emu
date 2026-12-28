@@ -59,6 +59,52 @@ can compile an isolated worker or a combined image from a directory with
 uncommitted edits. Use only a checkout you trust. Source builds execute
 Cargo build scripts and the board builder.
 
+## Build the browser desktop
+
+Use Rust with the WebAssembly target, Binaryen (`wasm-opt`) and the
+wasm-bindgen CLI version from `web/Cargo.toml`.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked wasm-bindgen-cli --version 0.2.129
+cargo emu web-desktop
+node web/test/desktop.mjs target/web-desktop
+node web/test/boot.mjs target/web-desktop target/web-desktop/display.uf2
+python3 -m http.server --bind 127.0.0.1 8000 --directory target/web-desktop
+```
+
+Open [localhost:8000](http://localhost:8000/). The desktop builder downloads
+the fallback RS-Key v0.5.0 display UF2 with `curl` and verifies its SHA-256 digest.
+For a local firmware build or offline packaging, set `RSK_EMU_DISPLAY_UF2`
+to a trusted display UF2. CI uses the image built from its pinned sources.
+The same local override described above applies to
+`web-desktop`. The smaller `cargo emu web` build still goes to `target/web`.
+
+Run `node web/test/button.mjs target/web-desktop target/button.uf2` with
+a button firmware image to test the emulated BOOT input. The desktop
+worker fetches stable releases through the same flasher API as the
+Playground. Hosts with a content security policy must allow worker
+connections to `https://rskey.fob.wtf` and `https://rskey-assets.cofob.dev`.
+
+With Playwright, its browsers and network access, run the following tests
+against the server in another terminal. They check focus during a tap,
+Unicode input, cancellation, registration, sign-in and the automatic UF2
+downloads for both board types. Verify the system keyboard on a phone.
+
+```sh
+node web/test/mobile.mjs http://localhost:8000/
+node web/test/mobile.mjs http://localhost:8000/ webkit
+```
+
+The `desktop` feature compiles `src/app/ui.rs` with eframe's WebRunner.
+Focus, Workbench, Timeline, board rendering and preferences share the
+native Rust sources. The browser adapters handle key creation, UF2 file
+selection and the saved device library. The main thread runs egui. A module
+worker instantiates the same WASM module and owns Native or Picoem,
+IndexedDB and WebAuthn traffic. The Native button key uses the firmware
+CTAP dispatcher and the desktop flash implementation. Its user presence
+check suspends the final request until the user presses BOOT.
+
 ## Check a change
 
 ```sh

@@ -299,6 +299,11 @@ impl Ceremony {
         }
     }
 
+    #[cfg(all(feature = "desktop", target_arch = "wasm32"))]
+    pub fn needs_button(&self) -> bool {
+        matches!(self.stage, Stage::Last)
+    }
+
     pub fn private(&self, command: u8) -> bool {
         match command {
             CTAP_GET_INFO => false,

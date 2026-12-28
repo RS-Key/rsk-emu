@@ -236,9 +236,10 @@ fn main() -> Result<()> {
             || opts == ["images"]
             || opts == ["host"]
             || opts == ["web"]
+            || opts == ["web-desktop"]
             || opts == ["local"]
             || opts == ["local", "web"],
-        "usage: cargo emu [doctor|images|host|web|local [web]]"
+        "usage: cargo emu [doctor|images|host|web|web-desktop|local [web]]"
     );
     let rust = capture(Command::new("rustc").arg("-vV"))?;
     let host = rust
@@ -251,7 +252,8 @@ fn main() -> Result<()> {
     if opts == ["local", "web"] {
         return local(true, web::TARGET);
     }
-    let is_web = opts == ["web"];
+    let desktop = opts == ["web-desktop"];
+    let is_web = desktop || opts == ["web"];
     let inputs = if is_web {
         sources(web::TARGET, "web/Cargo.toml")?
     } else {
@@ -273,7 +275,7 @@ fn main() -> Result<()> {
         "BootROM checksum mismatch"
     );
     if is_web {
-        return web::build(&project, &rom_dir);
+        return web::build(&project, &rom_dir, desktop);
     }
     if opts == ["doctor"] {
         if !rust.starts_with("rustc 1.99.1 ") {

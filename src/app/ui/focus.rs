@@ -6,6 +6,11 @@ use super::*;
 mod empty;
 
 fn layout(r: Rect) -> (Rect, Rect) {
+    #[cfg(target_arch = "wasm32")]
+    if r.width() < 760. {
+        let height = (r.height() - 545.).clamp(380., 640.);
+        return (row(r, 0., height), inset(below(r, height + 12.), 18.));
+    }
     let width = (r.width() * 0.405).clamp(440., 720.).round();
     let side = tail(r, width);
     let margin = (width - (width * 0.77).min(440.)) * 0.5;
@@ -155,7 +160,10 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
         Some(s) => s,
         None => "Device & build",
     };
+    #[cfg(not(target_arch = "wasm32"))]
     let a = cell(build, 0., build.width() - 165.);
+    #[cfg(target_arch = "wasm32")]
+    let a = build;
     icon(ui, a.left_center() + vec2(7., 0.), Icon::Mark, BLUE);
     let w = label(ui, cell(a, 23., a.width() - 44.), source, small(), BLUE);
     icon(ui, a.left_center() + vec2(w + 35., 0.), Icon::Next, BLUE);
@@ -169,11 +177,12 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
         if link(ui, tail(build, 124.), "Enter BOOTSEL") {
             d.confirm = Some(workspace::Destructive::Bootsel);
         }
-    } else if d.status["record"].is_string()
-        && d.active()
-        && link(ui, tail(build, 106.), "Recording")
-    {
-        d.tab = Tab::Tests;
+    } else {
+        #[cfg(not(target_arch = "wasm32"))]
+        if d.status["record"].is_string() && d.active() && link(ui, tail(build, 106.), "Recording")
+        {
+            d.tab = Tab::Tests;
+        }
     }
     let gap = if short { 14. } else { 29. };
     let section = workspace::notices(ui, d, below(right, y + 55. + gap));

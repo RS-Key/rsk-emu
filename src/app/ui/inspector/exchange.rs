@@ -146,12 +146,14 @@ impl<'a> Pair<'a> {
         let first = self.request.unwrap_or(v);
         let mut line = category(first).to_owned();
         if self.request.is_some() {
+            #[cfg(not(target_arch = "wasm32"))]
             line.push_str(&format!("   ·   USB OUT {}", number(&first["endpoint"])));
             if let Some(size) = first["length"].as_u64() {
                 line.push_str(&format!("   ·   {}", bytes(size)));
             }
         }
         if let Some(last) = self.replies.last() {
+            #[cfg(not(target_arch = "wasm32"))]
             line.push_str(&format!("   ·   USB IN {}", number(&last["endpoint"])));
             if let Some(us) = last["elapsed_us"].as_u64()
                 && self.replies.len() == 1
@@ -292,6 +294,7 @@ fn get_info(ui: &mut Ui, fields: &serde_json::Map<String, Value>) {
 }
 fn raw(ui: &mut Ui, v: &Value, title: &str, key: &str) {
     let Some(raw) = v[key].as_str() else {
+        #[cfg(not(target_arch = "wasm32"))]
         ui.label("Raw bytes available in live sessions only.");
         return;
     };
