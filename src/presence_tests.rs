@@ -42,6 +42,7 @@ fn delayed_presence_marks_pending_and_auto_confirms() {
     let signals = Arc::new(Signals::default());
     signals.set_wait_scope(SCOPE_FIDO);
     signals.begin(0x0102_0304);
+    signals.request_cancel(0x0506_0708); // A different channel cannot cancel this prompt.
     let delay = Duration::from_millis(25);
     let mut presence = EmuPresence::new(PresenceMode::Delayed(delay), None, signals.clone());
 
@@ -66,27 +67,15 @@ fn delayed_presence_honours_scoped_cancel_before_confirmation() {
         None,
         signals.clone(),
     );
-    let (result_tx, result_rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        result_tx
-            .send(presence.ask(Confirm::titled("Test?")))
-            .unwrap();
-    });
+    let prompt = std::thread::spawn(move || presence.ask(Confirm::titled("Test?")));
 
-    for _ in 0..100 {
-        if signals.up_pending_for(SCOPE_FIDO) {
-            break;
-        }
+    while !signals.up_pending_for(SCOPE_FIDO) {
+        assert!(!prompt.is_finished(), "prompt ended before cancellation");
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert!(signals.up_pending_for(SCOPE_FIDO));
 
-    signals.request_cancel(0x0506_0708);
-    assert!(result_rx.recv_timeout(Duration::from_millis(75)).is_err());
     signals.request_cancel(0x0102_0304);
-    assert_eq!(
-        result_rx.recv_timeout(Duration::from_millis(100)).unwrap(),
-        Verdict::Cancelled
-    );
+    // Judge the prompt's decision even if the scheduler delays its delivery.
+    assert_eq!(prompt.join().unwrap(), Verdict::Cancelled);
     assert!(!signals.up_pending_for(SCOPE_FIDO));
 }
