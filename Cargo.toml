@@ -151,7 +151,7 @@ exclude = ["web", "bundle"]
 default-members = ["."]
 
 [workspace.dependencies]
-rp2350-emu = { git = "https://github.com/RS-Key/picoem", rev = "bf7a66e6ed2ae3bc04dd06aaa8acdb40505bf6ed" }
+rp2350-emu = { git = "https://github.com/RS-Key/picoem", rev = "90c04abc47e711d646774cc2ec1f08a881be026a" }
 rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef" }
 rsk-devconf = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef" }
 rsk-device = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef" }
