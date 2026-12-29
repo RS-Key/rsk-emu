@@ -9,6 +9,10 @@
 
 ### Emulator
 
+- Native and Picoem support Async APDU v1 and CTAP polling over CCID.
+  The request inspector distinguishes progress, cancellation and
+  response fragments without displaying operation identifiers.
+
 - The status bar and CLI show the version from the Cargo manifest.
 - Keep Picoem in BOOTSEL when a timer interrupt coincides with a USB reboot request.
 - Recognize prompts and reconstruct recorded tabs in all nine built-in display palettes.

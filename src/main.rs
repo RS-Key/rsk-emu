@@ -15,6 +15,7 @@
 
 #[cfg(not(native_worker))]
 mod app;
+mod async_apdu;
 mod bcd;
 mod button;
 mod ccid;

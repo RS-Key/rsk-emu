@@ -99,7 +99,7 @@ impl Inspection {
             .and_then(Value::as_u64)
             .and_then(|n| u8::try_from(n).ok());
         self.next += 1;
-        if matches!(key, Key::Card(..)) && !kind.continuation() {
+        if matches!(key, Key::Card(..)) && !kind.keeps_chain() {
             self.chain = None;
         }
         if command != Some(CTAPHID_CANCEL) {

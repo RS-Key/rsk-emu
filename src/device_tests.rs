@@ -13,6 +13,9 @@ use rsk_secret::Secret;
 
 use super::*;
 
+#[path = "device_async_tests.rs"]
+mod async_apdu;
+
 /// First OTP slot FID (`rsk_otp`'s crate-private `EF_OTP_SLOT1`; the four slots
 /// are 0xBB00..=0xBB03) and the slot record's shape: a 52-byte config
 /// (`CONFIG_SIZE`) whose 8-byte tail opens with the 16-bit big-endian use

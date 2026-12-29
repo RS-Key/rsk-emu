@@ -454,6 +454,14 @@ impl rsk_display::Hooks for EmuDisplayHooks {
     fn note_local_pin_failed(&mut self) {
         self.links.local_pin.set(true);
     }
+    fn prompt_kind(&mut self, kind: rsk_device::async_apdu::Prompt) {
+        self.signals.card().set_prompt(kind);
+    }
+
+    fn prompt_outcome(&mut self, outcome: rsk_device::async_apdu::Outcome) {
+        self.signals.card().set_outcome(outcome);
+    }
+
     fn set_up_pending(&mut self, pending: bool) {
         self.signals.set_up_pending(pending);
     }

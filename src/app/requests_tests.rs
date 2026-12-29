@@ -92,6 +92,133 @@ fn select(aid: &[u8]) -> Vec<u8> {
     ccid(&command)
 }
 
+fn card_exchange(inspection: &mut Inspection, out: Vec<u8>, reply: &[u8]) -> (Value, Value) {
+    use crate::usbip::{Ret, Urb};
+    let mut urb = Urb {
+        seqnum: 1,
+        ep: 3,
+        dir_in: false,
+        setup: [0; 8],
+        out,
+        want: 0,
+    };
+    let request: Value = serde_json::from_str(&inspection.observe(&urb).unwrap()).unwrap();
+    urb.dir_in = true;
+    urb.seqnum = 2;
+    urb.out.clear();
+    assert!(inspection.observe(&urb).is_none());
+    let mut data = ccid(reply);
+    data[0] = 0x80;
+    let ret = Ret::Submit {
+        seqnum: 2,
+        status: 0,
+        actual_length: data.len(),
+        data,
+    };
+    let response: Value = serde_json::from_str(&inspection.complete(&ret).unwrap()).unwrap();
+    (
+        request["usb_event"]["data"].clone(),
+        response["usb_event"].clone(),
+    )
+}
+
+#[test]
+fn async_card_observation_never_exports_an_identifier_or_inner_response() {
+    let mut tap = Inspection::default();
+    card_exchange(&mut tap, select(rsk_oath::OATH_AID), &[0x90, 0]);
+    for (op, name, data, result) in [
+        (1, "Async prepare", vec![0xde; 16], "Prepared"),
+        (2, "Async execute", vec![1, 0], "Processing"),
+        (3, "Async poll", vec![2, 1], "Waiting for button"),
+        (3, "Async poll", vec![3, 1], "Waiting for confirmation"),
+        (3, "Async poll", vec![4, 1], "Waiting for PIN"),
+        (4, "Async cancel", vec![1, 2], "Cancellation requested"),
+        (
+            3,
+            "Async poll",
+            vec![0x10, 4, 0, 9, 0xde, 0xde],
+            "Applet returned, more data",
+        ),
+        (
+            3,
+            "Async poll",
+            vec![0x10, 0, 0, 4, 0xde, 0xde, 0x90, 0],
+            "Applet returned",
+        ),
+        (3, "Async poll", vec![0x11, 0, 0, 2, 0x69, 0x82], "Declined"),
+        (
+            3,
+            "Async poll",
+            vec![0x12, 0, 0, 2, 0x69, 0x82],
+            "Timed out",
+        ),
+        (
+            3,
+            "Async poll",
+            vec![0x13, 0, 0, 2, 0x69, 0x82],
+            "Cancelled",
+        ),
+        (5, "Async continue", vec![0xde; 16], "Prepared"),
+        (3, "Async poll", vec![0xde; 16], "Unknown async response"),
+    ] {
+        let mut command = vec![0xa0, 0x7b, 1, op, 18];
+        command.extend_from_slice(&[0xde; 16]);
+        command.extend_from_slice(&[0, 0]);
+        let (req, reply) = card_exchange(
+            &mut tap,
+            ccid(&command),
+            &[data.as_slice(), &[0x90, 0]].concat(),
+        );
+        assert_eq!(req["applet"], "OATH");
+        assert_eq!(req["operation"], name);
+        assert_eq!(reply["data"]["result"], result);
+        for row in [&req, &reply["data"]] {
+            assert_eq!(row["masked"], true);
+            assert!(!row.to_string().contains("DE DE"));
+            let sample = report::sample(row, None, 2);
+            assert!(sample.get("raw").is_none());
+            assert_eq!(sample["result"], row["result"]);
+            assert!(!sample.to_string().contains("DE DE"));
+        }
+    }
+}
+
+#[test]
+fn async_card_probes_preserve_get_response_while_ctap_poll_and_cancel_have_their_own_status() {
+    let mut tap = Inspection::default();
+    card_exchange(&mut tap, select(rsk_fido::consts::FIDO_AID), &[0x90, 0]);
+    let (_, first) = card_exchange(&mut tap, ccid(&[0x80, 0x10, 0, 0, 1, 4, 1]), &[0, 0x61, 1]);
+    let (probe, _) = card_exchange(
+        &mut tap,
+        ccid(&[0xa0, 0x7b, 1, 0, 4, 0x80, 0x10, 0, 0, 0]),
+        &[0x6a, 0x86],
+    );
+    assert_eq!(probe["operation"], "Async capabilities");
+    let (get, tail) = card_exchange(&mut tap, ccid(&[0, 0xc0, 0, 0, 0]), &[0xa0, 0x90, 0]);
+    assert_eq!(get["operation"], "GET RESPONSE");
+    assert_eq!(tail["origin"], first["reply"]);
+    let (poll, waiting) = card_exchange(&mut tap, ccid(&[0x80, 0x11, 0, 0, 0]), &[2, 0x91, 0]);
+    assert_eq!(poll["operation"], "CTAP poll");
+    assert_eq!(waiting["data"]["result"], "Waiting for user presence");
+    let (cancel, done) = card_exchange(&mut tap, ccid(&[0x80, 0x11, 0x11, 0, 0]), &[0x2d, 0x90, 0]);
+    assert_eq!(cancel["operation"], "CTAP cancel");
+    assert_eq!(done["data"]["status_code"], "9000 / CTAP 2D");
+}
+
+#[test]
+fn an_async_execution_cannot_complete_an_older_get_info_in_the_inspector() {
+    let mut tap = Inspection::default();
+    card_exchange(&mut tap, select(rsk_fido::consts::FIDO_AID), &[0x90, 0]);
+    card_exchange(&mut tap, ccid(&[0x80, 0x10, 0, 0, 1, 4, 1]), &[0, 0x61, 1]);
+    let mut command = vec![0xa0, 0x7b, 1, 2, 16];
+    command.extend_from_slice(&[0xde; 16]);
+    card_exchange(&mut tap, ccid(&command), &[1, 0, 0x90, 0]);
+    let (_, reply) = card_exchange(&mut tap, ccid(&[0, 0xc0, 0, 0, 0]), &[0xa0, 0x90, 0]);
+    assert_eq!(reply.get("origin"), Some(&Value::Null));
+    assert!(reply["data"].get("assembled").is_none());
+    assert_eq!(reply["data"]["masked"], true);
+}
+
 #[test]
 fn same_ins_depends_on_applet_and_select_parameters() {
     let mut requests = Requests::default();
