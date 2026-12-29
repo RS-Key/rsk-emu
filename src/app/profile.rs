@@ -288,7 +288,7 @@ fn settings(p: &mut Profile, source: Option<&Path>, validate_only: bool) -> Resu
 }
 
 pub(super) fn resolve(args: &NewKey) -> Result<Build> {
-    resolve_build(args, false, None)
+    resolve_build(args, BuildMode::Run)
 }
 pub(super) fn literals(doc: &Value) -> bool {
     ["device", "fido", "piv", "openpgp", "oath", "otp"]
@@ -418,7 +418,10 @@ pub(super) fn build(
         let mut key = args.clone();
         key.backend = backend;
         ensure!(!stopping.load(Ordering::Relaxed), "build interrupted");
-        let result = resolve_build(&key, true, sources.as_ref());
+        let mode = sources
+            .as_ref()
+            .map_or(BuildMode::Check, BuildMode::Compile);
+        let result = resolve_build(&key, mode);
         // Ctrl+C also reaches Cargo. Drop the working copy before returning
         // instead of treating its exit as a reason to build the other backend.
         ensure!(!stopping.load(Ordering::Relaxed), "build interrupted");
@@ -456,11 +459,37 @@ pub(super) fn build(
         success,
     ))
 }
-fn resolve_build(
-    args: &NewKey,
-    validate_only: bool,
-    source: Option<&source::Sources>,
-) -> Result<Build> {
+
+enum BuildMode<'a> {
+    Run,
+    Check,
+    Desktop(&'a dyn Fn()),
+    Compile(&'a source::Sources),
+}
+
+// Resolve before creating a library entry or starting the owner's boot timer.
+pub(super) fn prepare_desktop(args: &mut NewKey, building: &dyn Fn()) -> Result<()> {
+    if args.device.is_some()
+        || args.snapshot.is_some()
+        || args.restore.is_some()
+        || args.image.is_some()
+        || args.build_id.is_some()
+        || args.revision.is_some()
+        || (args.profile.is_none() && args.features.is_none())
+    {
+        return Ok(());
+    }
+    let build = resolve_build(args, BuildMode::Desktop(building))?;
+    args.build_id = build.metadata["build_id"].as_str().map(str::to_owned);
+    Ok(())
+}
+
+fn resolve_build(args: &NewKey, mode: BuildMode<'_>) -> Result<Build> {
+    let validate_only = !matches!(mode, BuildMode::Run);
+    let source = match mode {
+        BuildMode::Compile(src) => Some(src),
+        _ => None,
+    };
     ensure!(
         args.backend != Backend::Both,
         "choose native or picoem for one key"
@@ -587,7 +616,29 @@ fn resolve_build(
                             || cache::effective(&features)?
                                 != cache::effective(&compiled_features())?)))))
     {
-        cached = Some(cache::find(args, board, &features, requested)?);
+        cached = Some(
+            match (cache::find(args, board, &features, requested)?, mode) {
+                (Some(entry), _) => entry,
+                // A profile may name a remote revision. Only an explicit build can fetch it.
+                (None, BuildMode::Desktop(building))
+                    if requested.is_none() && saved_build.is_none() =>
+                {
+                    building();
+                    let src = source::obtain(args, None, None)
+                        .context("Could not unpack bundled device sources")?;
+                    cache::compile(args, board, &features, &src).with_context(|| {
+                        format!(
+                            "Could not build {} from bundled sources",
+                            args.backend.name()
+                        )
+                    })?
+                }
+                (None, _) => bail!(
+                    "offline build not found, use rsk-emu build --backend {} with the same profile or --build-id",
+                    args.backend.name()
+                ),
+            },
+        );
     }
     if let Some(artifact) = &cached {
         let plan = &artifact.manifest["plan"];

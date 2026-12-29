@@ -202,12 +202,19 @@ pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
     x
 }
 pub(super) fn connection(ui: &Ui, d: &Device, r: Rect) {
-    let (label_text, c) = if d.active() && d.status["bootloader"] == true {
+    const EXPORT_ONLY: &str = "Export only";
+    let state = d.state();
+    let export = d.active() && d.status["host"] == false && d.status["transport"] == "usbip";
+    let boot = d.active() && d.status["bootloader"] == true;
+    let show_export = export && state == State::Export && !boot;
+    let (label_text, c) = if boot {
         ("BOOTSEL", BLUE)
-    } else if d.state() == State::Waiting && d.status["usb"] == true {
+    } else if show_export {
+        (EXPORT_ONLY, BLUE)
+    } else if state == State::Waiting && d.status["usb"] == true {
         State::Ready.caption()
     } else {
-        d.state().caption()
+        state.caption()
     };
     ui.painter()
         .circle_filled(r.left_center() + vec2(4., 0.), 4., tone(ui, c));
@@ -225,17 +232,25 @@ pub(super) fn connection(ui: &Ui, d: &Device, r: Rect) {
         SUB,
     );
     label(ui, cell(r, end + 9., 12.), "·", small(), MUTED);
-    label(
-        ui,
-        rest(r, end + 48.),
-        if r.width() - end < 185. {
-            backend(&d.status).to_owned()
+    let engine = backend(&d.status);
+    let detail = if r.width() - end < 185. {
+        if export && !show_export {
+            EXPORT_ONLY
         } else {
-            format!("{}   ·   {}", backend(&d.status), transport(&d.status))
-        },
-        small(),
-        SUB,
-    );
+            engine
+        }
+        .to_owned()
+    } else {
+        let usb = if show_export {
+            "USB/IP".into()
+        } else if export {
+            EXPORT_ONLY.into()
+        } else {
+            transport(&d.status)
+        };
+        format!("{engine}   ·   {usb}")
+    };
+    label(ui, rest(r, end + 48.), detail, small(), SUB);
     ui.interact(r, ui.id().with("connection"), egui::Sense::hover())
         .on_hover_text(format!(
             "{} · {} · {} · Attachment {}",

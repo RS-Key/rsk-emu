@@ -29,7 +29,7 @@ fn review_is_passive_and_live_requires_a_new_observation() {
     let path = PathBuf::from("second");
     let d = desk.devices.get_mut(&path).unwrap();
     assert!(d.can("touch"));
-    d.board.rotating = true;
+    d.board.rotate();
     assert!(!d.can("touch") && !d.can("button") && !d.can("deny"));
     d.contact = Some(session::Contact::new().0);
     desk.switch_view(View::Timeline);
@@ -53,7 +53,7 @@ fn review_is_passive_and_live_requires_a_new_observation() {
     );
     for device in desk.devices.values() {
         assert!(!device.busy());
-        assert!(device.contact.is_none() && !device.board.rotating);
+        assert!(device.contact.is_none() && !device.board.rotating());
         assert_eq!(device.inspector.cursor(), 1);
     }
     desk.switch_view(View::Focus);

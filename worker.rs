@@ -5,7 +5,7 @@
 use crate::inputs;
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 fn manifest(text: &str) -> String {
@@ -51,13 +51,31 @@ fn lockfile(text: &str) -> String {
     toml::to_string(&doc).unwrap()
 }
 
+// Package the same graph Cargo selected for this build, including local overrides.
+fn lock_path(repo: &Path) -> io::Result<PathBuf> {
+    let Some(config) = std::env::var_os("RSK_EMU_CONFIG") else {
+        return Ok(repo.join("Cargo.lock"));
+    };
+    let config: toml::Table = toml::from_str(&fs::read_to_string(config)?)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let path = config
+        .get("resolver")
+        .and_then(|r| r.get("lockfile-path"))
+        .and_then(toml::Value::as_str)
+        .unwrap_or("Cargo.lock");
+    Ok(repo.join(path))
+}
+
 pub fn pack(repo: &Path, path: &Path) -> io::Result<()> {
     let mut zip = ZipWriter::new(fs::File::create(path)?);
-    for (file, convert) in [
-        ("Cargo.toml", manifest as fn(&str) -> String),
-        ("Cargo.lock", lockfile),
+    for (file, input, convert) in [
+        (
+            "Cargo.toml",
+            repo.join("Cargo.toml"),
+            manifest as fn(&str) -> String,
+        ),
+        ("Cargo.lock", lock_path(repo)?, lockfile),
     ] {
-        let input = repo.join(file);
         println!("cargo:rerun-if-changed={}", input.display());
         zip.start_file(format!("worker/{file}"), SimpleFileOptions::default())?;
         zip.write_all(convert(&fs::read_to_string(input)?).as_bytes())?;

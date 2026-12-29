@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+- The desktop starts keys in **Export only** mode when the local USB/IP
+  client is unavailable. The new key form and the running key show the mode.
+- **Lock** and **Escape** keep the board facing forward until you choose
+  **Rotate** or press **R**. The touchscreen and BOOT remain available.
+- **Start key**, **Create** and **Create and start** now build missing
+  feature combinations from bundled sources and reuse the cached build
+  next time. Local emulator builds package the matching worker lockfile.
 - Drag the board preview in **Focus** or **New virtual key** to inspect
   either side without starting a key. Double-click to return to the front.
 - In **Focus**, the highlight and checkmark slide between board choices

@@ -7,6 +7,21 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+pub(super) const AUTO_EXPORT: &str = "Export only  ·  USB/IP client unavailable";
+
+pub(super) fn requires_export(key: &NewKey, doctor: &Value) -> bool {
+    key.usbredir.is_none() && !key.sudo_usbip && doctor["host"] == false
+}
+
+// Library launches have no draft, and the initial USB check may still be running.
+pub(super) fn start_key(mut key: NewKey) -> Result<Value> {
+    if !key.export_only && requires_export(&key, &host::doctor()) {
+        key.export_only = true;
+        key.wait_pcsc = false;
+    }
+    start(&key)
+}
+
 #[derive(Default)]
 pub(super) struct Connection {
     pub open: bool,

@@ -63,7 +63,7 @@ fn inspect(key: &NewKey, local: Option<&Path>, build: bool, host: bool, bootrom:
     let mut tools = json!({});
     let mut plan = Value::Null;
     let mut issue = |code: &str, reason: String| issues.push(json!({"code":code,"detail":reason}));
-    let runtime = match resolve_build(key, true, None) {
+    let runtime = match resolve_build(key, BuildMode::Check) {
         Ok(b) => {
             plan = b.metadata;
             true

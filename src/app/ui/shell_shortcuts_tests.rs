@@ -423,7 +423,7 @@ fn shortcuts_help_captures_device_keys_and_restores_focus() {
     assert!(
         desk.devices
             .values()
-            .all(|d| !d.busy() && !d.board.rotating)
+            .all(|d| !d.busy() && !d.board.rotating())
     );
     press(&mut desk, &[Key::Escape]);
     assert!(!desk.help.active());

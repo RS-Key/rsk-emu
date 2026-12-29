@@ -246,7 +246,7 @@ impl Browser {
                         if kind != Kind::Device {
                             key.target.name = Some(format!("trial-{}", &id[..8]));
                         }
-                        job = Some(Box::new(move || start(&key)));
+                        job = Some(Box::new(move || connection::start_key(key)));
                     }
                 }
             });
@@ -276,7 +276,8 @@ impl Browser {
                             let mut key = defaults();
                             key.device =
                                 Some(saved["id"].as_str().context("missing device ID")?.into());
-                            start(&key).context("Saved in Library. Retry Start there")
+                            connection::start_key(key)
+                                .context("Saved in Library. Retry Start there")
                         }));
                     } else if kind == Kind::Device
                         && ui

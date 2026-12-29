@@ -16,7 +16,9 @@ fn board_gesture(kind: Kind, start: Pos2, rotating: bool, delta: Vec2) -> Device
         device.screen = Some(ctx.load_texture("panel", tex, Default::default()));
     }
     device.board.pico = Some(kind == Kind::Pico);
-    device.board.rotating = rotating;
+    if rotating {
+        device.board.rotate();
+    }
     let mut time = 0.;
     let mut draw = |events: Vec<egui::Event>| {
         time += 1. / 60.;
@@ -65,7 +67,7 @@ fn dragging_the_case_or_background_turns_and_stops_without_a_command() {
         for start in [egui::pos2(x, 270.), egui::pos2(52., 270.)] {
             let device = board_gesture(kind, start, false, DRAG);
             assert!(!device.busy());
-            assert!(device.board.rotating && !device.board.accepts_input());
+            assert!(device.board.rotating() && !device.board.accepts_input());
             assert!(device.board.angles.x > 0.);
         }
     }
@@ -198,23 +200,13 @@ fn locking_restores_the_original_front_and_input_for_every_model() {
         d.status = json!({"process":true,"panel":kind==Kind::Display});
         d.board.pico = Some(kind == Kind::Pico);
         let front = Model::get(kind).texture(&ctx, false).board;
-        let draw = |d: &mut Device, key: Option<egui::Key>| {
+        let lock = std::cell::Cell::new(None);
+        let draw = |d: &mut Device, events: Vec<egui::Event>| {
             let frame = ctx.run(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(520., 640.))),
                     focused: true,
-                    events: key
-                        .into_iter()
-                        .flat_map(|key| {
-                            [true, false].map(|pressed| egui::Event::Key {
-                                key,
-                                pressed,
-                                physical_key: None,
-                                repeat: false,
-                                modifiers: Default::default(),
-                            })
-                        })
-                        .collect(),
+                    events,
                     ..Default::default()
                 },
                 |ctx| {
@@ -223,19 +215,62 @@ fn locking_restores_the_original_front_and_input_for_every_model() {
                     });
                 },
             );
+            lock.set(frame.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Lock" => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            }));
             frame
                 .shapes
                 .iter()
                 .any(|s| matches!(&s.shape, egui::Shape::Mesh(m) if m.texture_id==front.id()))
         };
-        assert!(draw(&mut d, None));
-        assert!(!draw(&mut d, Some(egui::Key::R)));
+        let key = |key| {
+            [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key,
+                    pressed,
+                    physical_key: None,
+                    repeat: false,
+                    modifiers: Default::default(),
+                })
+                .to_vec()
+        };
+        let pointer = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let drag = |d: &mut Device| {
+            let from = egui::pos2(52., 270.);
+            draw(d, vec![egui::Event::PointerMoved(from)]);
+            draw(d, vec![pointer(from, true)]);
+            draw(d, vec![egui::Event::PointerMoved(from + DRAG)]);
+            draw(d, vec![pointer(from + DRAG, false)]);
+        };
+        assert!(draw(&mut d, vec![]));
+        assert!(!draw(&mut d, key(egui::Key::R)));
         d.board.angles = vec2(0.7, -0.43);
         d.board.changed();
-        assert!(!draw(&mut d, None));
+        assert!(!draw(&mut d, vec![]));
         assert!(!d.board.accepts_input() && d.board.render.is_some());
-        assert!(draw(&mut d, Some(egui::Key::Escape)));
+        assert!(draw(&mut d, key(egui::Key::Escape)));
         assert!(d.board.accepts_input() && d.board.render.is_none());
+        assert_eq!(d.board.angles, Vec2::ZERO);
+        drag(&mut d);
+        assert!(d.board.accepts_input(), "drag bypassed Lock");
+        assert_eq!(d.board.angles, Vec2::ZERO);
+        assert!(!draw(&mut d, key(egui::Key::R)));
+        drag(&mut d);
+        assert_ne!(d.board.angles, Vec2::ZERO);
+        let pos = lock.get().expect("Lock control");
+        draw(&mut d, vec![egui::Event::PointerMoved(pos)]);
+        draw(&mut d, vec![pointer(pos, true)]);
+        assert!(draw(&mut d, vec![pointer(pos, false)]));
+        drag(&mut d);
+        assert!(d.board.accepts_input());
         assert_eq!(d.board.angles, Vec2::ZERO);
         assert!(!d.busy());
     }

@@ -18,9 +18,17 @@ pub(super) enum Kind {
     Pico,
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum Rotation {
+    #[default]
+    Free,
+    Rotating,
+    Locked,
+}
+
 #[derive(Default)]
 pub(super) struct Board {
-    pub rotating: bool,
+    rotation: Rotation,
     pub pico: Option<bool>,
     pub rear: bool,
     flat: Option<bool>,
@@ -34,7 +42,9 @@ pub(super) struct Board {
 }
 impl Board {
     pub fn lock(&mut self) {
-        self.rotating = false;
+        if self.rotating() {
+            self.rotation = Rotation::Locked;
+        }
         self.rear = false;
         self.render = None;
         self.lights.editing = None;
@@ -47,10 +57,13 @@ impl Board {
             *dims = [0, 0];
         }
     }
-    fn rotate(&mut self) {
+    pub fn rotating(&self) -> bool {
+        self.rotation == Rotation::Rotating
+    }
+    pub fn rotate(&mut self) {
         let rear = self.rear;
         self.lock();
-        self.rotating = true;
+        self.rotation = Rotation::Rotating;
         if rear {
             self.angles.x = std::f32::consts::PI;
         }
@@ -63,7 +76,7 @@ impl Board {
         self.lights.editing.is_some()
     }
     pub fn accepts_input(&self) -> bool {
-        !self.rotating && !self.rear && !self.modal()
+        !self.rotating() && !self.rear && !self.modal()
     }
 }
 
@@ -84,13 +97,13 @@ fn drag(ui: &mut Ui, board: &mut Board, height: f32) {
             egui::Sense::click_and_drag(),
         )
         .on_hover_cursor(egui::CursorIcon::Grab);
-    if board.rotating && res.double_clicked() {
+    if board.rotating() && res.double_clicked() {
         board.angles = Vec2::ZERO;
         board.changed();
     } else if res.dragged_by(egui::PointerButton::Primary) {
         let delta = res.drag_delta();
         if delta != Vec2::ZERO {
-            if !board.rotating {
+            if !board.rotating() {
                 board.rotate();
             }
             let sensitivity = std::f32::consts::PI / (height * 0.55).max(145.);
@@ -374,20 +387,20 @@ fn tools(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, display: bool
     let rotate = control(
         ui,
         cell(a, 115., if wide { 88. } else { 74. }),
-        if state.rotating { "Lock" } else { "Rotate" },
-        if state.rotating {
-            Icon::Refresh
-        } else {
+        if state.rotating() { "Lock" } else { "Rotate" },
+        if state.rotating() {
             Icon::Lock
+        } else {
+            Icon::Refresh
         },
         egui::Color32::TRANSPARENT,
     );
     if rotate.clicked()
         || keys
             && (shortcuts::ROTATE.tapped(ui.ctx())
-                || state.rotating && shortcuts::LOCK.tapped(ui.ctx()))
+                || state.rotating() && shortcuts::LOCK.tapped(ui.ctx()))
     {
-        if state.rotating {
+        if state.rotating() {
             state.lock();
         } else {
             state.rotate();
@@ -401,7 +414,7 @@ fn tools(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, display: bool
         for (rear, name) in [(false, "Front"), (true, "Back")] {
             if ui
                 .selectable_label(
-                    !state.rotating
+                    !state.rotating()
                         && state.rear == rear
                         && (rom || !display || !state.flat.unwrap_or(prefs.flat)),
                     name,
@@ -418,7 +431,7 @@ fn tools(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, display: bool
             if !rom
                 && ui
                     .selectable_label(
-                        !state.rotating && state.flat.unwrap_or(prefs.flat),
+                        !state.rotating() && state.flat.unwrap_or(prefs.flat),
                         "Screen only",
                     )
                     .clicked()
@@ -563,7 +576,7 @@ pub(super) struct Preview {
 impl Preview {
     pub fn show(&mut self, ui: &mut Ui, area: Rect, kind: Kind) {
         if self.kind.replace(kind) != Some(kind) {
-            self.board.lock();
+            self.board = Board::default();
         }
         if ui.is_enabled() {
             drag(ui, &mut self.board, area.height());
@@ -681,7 +694,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
         row(stage, stage.height() - tools_height, 37.)
     };
     tools(ui, d, bar, prefs, display, keys);
-    let flat = !rom && display && d.board.flat.unwrap_or(prefs.flat) && !d.board.rotating;
+    let flat = !rom && display && d.board.flat.unwrap_or(prefs.flat) && !d.board.rotating();
     let gestures = !rom
         && !display
         && d.board.accepts_input()
@@ -694,13 +707,13 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     };
     let mut canvas = child(ui, "board", area);
     let zoom = d.board.zoom.unwrap_or(prefs.zoom) as f32 / 100.;
-    if !flat && !d.board.modal() {
+    if !flat && !d.board.modal() && d.board.rotation != Rotation::Locked {
         drag(&mut canvas, &mut d.board, area.height() * zoom);
     }
     if rom || !d.board.accepts_input() {
         d.contact = None;
     }
-    if d.board.rotating {
+    if d.board.rotating() {
         let (board, frame) = d.board_frame();
         orbit(
             &canvas,
@@ -749,7 +762,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
                 }
             });
     }
-    let caption = if d.board.rotating {
+    let caption = if d.board.rotating() {
         "Drag to rotate  ·  Input locked"
     } else if d.board.rear {
         "Back  ·  Input locked"

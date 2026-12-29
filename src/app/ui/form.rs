@@ -5,6 +5,10 @@ mod device;
 
 use super::*;
 use dialogs::Kind;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum File {
@@ -56,6 +60,7 @@ pub(super) struct Draft {
     features: String,
     build_id: String,
     persistent: bool,
+    auto_export: bool,
     advanced: bool,
     details: Value,
     preview: Option<editor::Preview>,
@@ -63,6 +68,7 @@ pub(super) struct Draft {
     editor: Option<editor::Editor>,
     error: String,
     activity: &'static str,
+    building: Arc<AtomicBool>,
     task: Option<Job<Completion>>,
 }
 impl Default for Draft {
@@ -85,6 +91,7 @@ impl From<NewKey> for Draft {
             record: text(&k.record),
             secrets: text(&k.secrets),
             persistent: false,
+            auto_export: false,
             advanced: k.revision.is_some()
                 || k.features.is_some()
                 || k.build_id.is_some()
@@ -100,6 +107,7 @@ impl From<NewKey> for Draft {
             editor: None,
             error: String::new(),
             activity: "",
+            building: Arc::default(),
             task: None,
         }
     }
@@ -278,6 +286,7 @@ impl Draft {
         if k.auto || self.display() {
             k.free_button = false;
         }
+        k.export_only |= self.auto_export;
         if k.export_only || k.usbredir.is_some() || self.preview.as_ref().is_some_and(|p| !p.card) {
             k.wait_pcsc = false;
         }
@@ -397,9 +406,16 @@ impl Draft {
                 SUB,
             );
         } else {
-            toggle_row(ui, x, &mut self.key.export_only, "Export only (USB/IP)");
+            let mut export = self.auto_export || self.key.export_only;
+            ui.add_enabled_ui(!self.auto_export, |ui| {
+                toggle_row(ui, x, &mut export, "Export only (USB/IP)");
+            });
+            if !self.auto_export {
+                self.key.export_only = export;
+            }
         }
         if self.key.usbredir.is_none()
+            && !self.auto_export
             && !self.key.export_only
             && self.preview.as_ref().is_none_or(|p| p.card)
         {
@@ -579,6 +595,7 @@ impl Draft {
                 }
             }
         }
+        self.auto_export = connection::requires_export(&self.key, doctor);
         let busy = self.busy();
         let size = vec2((r.width() - 40.).min(950.), (r.height() - 26.).min(676.));
         let center = egui::pos2(
@@ -676,21 +693,11 @@ impl Draft {
             );
             Ok(k)
         });
-        let mut error = plan
+        let error = plan
             .as_ref()
             .err()
             .map(|e| e.to_string())
             .unwrap_or_else(|| self.error.clone());
-        if error.is_empty()
-            && doctor["host"] == false
-            && !self.key.export_only
-            && self.key.usbredir.is_none()
-        {
-            error = doctor["diagnosis"]
-                .as_str()
-                .unwrap_or("USB client unavailable")
-                .into();
-        }
         line(ui, area);
         let bar = inset(footer(r, foot), 20.);
         let save = self.persistent && self.store.is_empty();
@@ -725,23 +732,43 @@ impl Draft {
         if (create || launch)
             && let Ok(k) = plan
         {
+            let building = self.building.clone();
+            let ctx = ui.ctx().clone();
             self.submit(
                 if create {
                     "Creating key…"
                 } else {
                     "Starting key…"
                 },
-                Job::spawn(ui.ctx(), move || finish(k, save, launch)),
+                Job::spawn(ui.ctx(), move || {
+                    finish(k, save, launch, |active| {
+                        building.store(active, Ordering::Relaxed);
+                        ctx.request_repaint();
+                    })
+                }),
             );
         }
         let summary = cell(bar, 0., bar.width() - width - 12.);
         if self.task.is_some() {
-            label(ui, summary, self.activity, body(), SUB);
+            let status = if self.building.load(Ordering::Relaxed) {
+                "Building from bundled sources… This may take a few minutes."
+            } else {
+                self.activity
+            };
+            label(ui, summary, status, body(), SUB);
         } else if !error.is_empty() {
             icon(ui, summary.left_center() + vec2(8., 0.), Icon::Alert, AMBER);
             label(ui, rest(summary, 24.), &error, small(), AMBER);
             ui.interact(summary, ui.id().with("launch-status"), egui::Sense::hover())
                 .on_hover_text(&error);
+        } else if self.auto_export {
+            badge(ui, summary, BLUE, connection::AUTO_EXPORT);
+            ui.interact(summary, ui.id().with("auto-export"), egui::Sense::hover())
+                .on_hover_text(
+                    doctor["diagnosis"]
+                        .as_str()
+                        .unwrap_or("Check USB/IP in Settings."),
+                );
         } else {
             let board = if self.display() {
                 "Touchscreen"
@@ -774,7 +801,15 @@ impl Draft {
         cancel || close
     }
 }
-fn finish(mut key: NewKey, save: bool, launch: bool) -> Result<Completion> {
+fn finish(
+    mut key: NewKey,
+    save: bool,
+    launch: bool,
+    building: impl Fn(bool),
+) -> Result<Completion> {
+    let prepared = profile::prepare_desktop(&mut key, &|| building(true));
+    building(false);
+    prepared?;
     if save {
         let name = key.target.name.take().context("missing device name")?;
         let saved = library::create(&name, key.clone())?;
@@ -799,7 +834,7 @@ fn finish(mut key: NewKey, save: bool, launch: bool) -> Result<Completion> {
             ..defaults()
         };
     }
-    let started = start(&key).with_context(|| {
+    let started = connection::start_key(key).with_context(|| {
         if save {
             "Saved in Library. Retry Start there"
         } else {

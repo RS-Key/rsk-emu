@@ -153,3 +153,38 @@ fn failure_in_compact_focus_shows_the_whole_recovery_message() {
         palette(false, BAD)
     );
 }
+
+#[test]
+fn usbip_export_is_marked_even_in_a_narrow_header() {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut d = Device::new("one".into());
+    d.status = json!({"process":true,"host":false,"listening":true,"usb":false,"backend":"native"});
+    for (transport, waiting) in [("usbip", false), ("usbip", true), ("usbredir", false)] {
+        d.status["transport"] = json!(transport);
+        d.status["waiting"] = json!(waiting);
+        for width in [234., 440.] {
+            let frame = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    connection(
+                        ui,
+                        &d,
+                        Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 24.)),
+                    );
+                });
+            });
+            let has = |label: &str| {
+                frame.shapes.iter().any(|s| {
+                    matches!(&s.shape, egui::Shape::Text(t)
+                if !t.galley.elided && t.galley.text().contains(label))
+                })
+            };
+            assert_eq!(
+                has("Export only"),
+                transport == "usbip",
+                "width={width}, waiting={waiting}"
+            );
+            assert_eq!(has("Awaiting input"), waiting);
+        }
+    }
+}
