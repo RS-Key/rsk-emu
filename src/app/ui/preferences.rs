@@ -29,6 +29,7 @@ pub(super) struct Preferences {
     pub pico: bool,
     pub keep: bool,
     pub picoem: bool,
+    pub board_only: board_only::Placement,
 }
 
 impl Default for Preferences {
@@ -47,6 +48,7 @@ impl Default for Preferences {
             pico: false,
             keep: false,
             picoem: false,
+            board_only: Default::default(),
         }
     }
 }
@@ -77,18 +79,19 @@ impl Preferences {
         Ok(())
     }
     pub fn apply(&self, ctx: &egui::Context) {
+        let animate = self.animations && motion::permitted(ctx);
         for theme in [egui::Theme::Light, egui::Theme::Dark] {
             ctx.style_mut_of(theme, |s| {
-                s.animation_time = if self.animations { 0.16 } else { 0. };
-                s.visuals.text_cursor.blink = self.animations;
-                s.scroll_animation = if self.animations {
+                s.animation_time = if animate { motion::HOVER } else { 0. };
+                s.visuals.text_cursor.blink = animate;
+                s.scroll_animation = if animate {
                     Default::default()
                 } else {
                     egui::style::ScrollAnimation::none()
                 };
             });
         }
-        if !self.animations {
+        if !animate {
             ctx.clear_animations();
         }
         ctx.set_theme(if self.light {
@@ -131,7 +134,26 @@ fn choice<T: Copy + PartialEq>(ui: &mut Ui, name: &str, current: &mut T, choices
     line(ui, r);
 }
 impl Desktop {
+    pub(super) fn persist_settings(&mut self, ctx: &egui::Context, previous: Preferences) {
+        let changed = self.prefs != previous;
+        if self.expanded.is_some() {
+            if changed {
+                self.save_after = Some(Instant::now() + Duration::from_millis(350));
+            }
+            if let Some(deadline) = self.save_after
+                && let Some(delay) = deadline.checked_duration_since(Instant::now())
+            {
+                wake_after(ctx, delay);
+                return;
+            }
+        }
+        if changed || self.save_after.is_some() {
+            self.save_settings();
+        }
+    }
+
     pub(super) fn save_settings(&mut self) {
+        self.save_after = None;
         if let Err(e) = library::root().and_then(|root| self.prefs.save(&root)) {
             self.notice = format!("Could not save desktop settings: {e}");
         }
@@ -178,10 +200,7 @@ impl Desktop {
                 );
 
                 for (name, on) in [
-                    (
-                        "Interface animations and rotation inertia",
-                        &mut prefs.animations,
-                    ),
+                    ("Interface animations", &mut prefs.animations),
                     ("Show dot grid", &mut prefs.grid),
                     ("Screen only on display boards", &mut prefs.flat),
                 ] {
@@ -218,7 +237,10 @@ impl Desktop {
                 );
                 ui.add_space(12.);
                 ui.label("1 Focus    2 Workbench    3 Timeline    R Rotate    T Theme");
-                ui.label("Space confirms the selected button key when it is waiting.");
+                ui.label(format!(
+                    "{} confirms the selected button key when it is waiting.",
+                    shortcuts::CONFIRM.hint()
+                ));
             }
             Pane::Defaults => {
                 choice(
@@ -245,7 +267,7 @@ impl Desktop {
                     &[(false, "RP2350-One"), (true, "Token2 Pico")],
                 );
                 let a = band(ui, ROW);
-                switch(ui, a, "Keep in library", &mut prefs.keep);
+                temporary_switch(ui, a, &mut prefs.keep);
                 line(ui, a);
                 ui.add_space(12.);
                 ui.weak("The button board choice changes the model only.");
@@ -319,20 +341,16 @@ impl Desktop {
             {
                 self.settings = None;
             }
-            if control(
-                ui,
-                tail(footer, 134.),
-                "Apply settings",
-                Icon::None,
-                PRIMARY,
-            )
-            .clicked()
-            {
+            let apply = tail(footer, 134.);
+            if control(ui, apply, "Apply settings", Icon::None, PRIMARY).clicked() {
                 prefs.view = self.prefs.view;
                 self.draft.apply_defaults(self.prefs, prefs);
+                if prefs.light != self.prefs.light {
+                    self.theme.switch(ctx, prefs, apply.center());
+                } else {
+                    prefs.apply(ctx);
+                }
                 self.prefs = prefs;
-                prefs.apply(ctx);
-                self.save_settings();
                 self.settings = None;
             }
         });

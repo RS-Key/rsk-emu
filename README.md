@@ -53,7 +53,7 @@ rsk-emu step demo
 rsk-emu stop demo
 ```
 
-Look for `"listening":true` and a positive sequence number from `step`. The control
+Look for **Export only** and an event number from `step`. The control
 channel works even while the key waits for a USB client. Until a client
 connects, your browser cannot see the key.
 
@@ -109,9 +109,13 @@ rsk-emu start --name alice
 rsk-emu status alice
 ```
 
-When `ready` is true, run your usual test command in a second terminal.
+When **Local USB ready** says **yes**, run your test in a second terminal.
 Answer a prompt with `rsk-emu touch alice` or `rsk-emu deny alice`.
 Open `rsk-emu gui alice` to inspect the same session.
+
+Use `rsk-emu status alice --json` for all fields. A pipe or redirected file
+keeps the original command output. See the [CLI guide](https://docs.rskey.dev/emulator/cli.html)
+for automation and examples.
 
 To see what the host detects, run [`rsk status`](https://github.com/RS-Key/rsk-cli)
 or [`rsk-tui --once`](https://github.com/RS-Key/rsk-tui) with only the test

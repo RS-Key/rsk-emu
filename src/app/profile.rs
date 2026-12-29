@@ -4,6 +4,7 @@
 pub(super) mod cache;
 mod compiler;
 pub(super) mod doctor;
+pub(super) mod history;
 mod previous;
 mod source;
 use super::*;
@@ -89,6 +90,7 @@ impl Usb {
     }
 }
 pub struct Build {
+    pub(super) origin: Option<history::Origin>,
     pub executable: PathBuf,
     pub metadata: Value,
     pub usb: Usb,
@@ -148,8 +150,7 @@ fn validate_device(p: &Profile, settings: &Value) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn document(text: &str) -> Result<Value> {
-    let mut p: Profile = parse(text)?;
+fn validate_document(mut p: Profile) -> Result<()> {
     ensure!(p.version == 1, "unsupported profile version");
     if let Some(rev) = &p.build.revision {
         source::validate(rev)?;
@@ -162,6 +163,11 @@ pub(super) fn document(text: &str) -> Result<Value> {
     let configured = settings(&mut p, None, true)?;
     validate_device(&p, &configured)?;
     p.usb.phy(p.presence)?;
+    Ok(())
+}
+
+pub(super) fn document(text: &str) -> Result<Value> {
+    validate_document(parse(text)?)?;
     let data: Value = parse(text)?;
     for app in [
         "device",
@@ -288,7 +294,7 @@ fn settings(p: &mut Profile, source: Option<&Path>, validate_only: bool) -> Resu
 }
 
 pub(super) fn resolve(args: &NewKey) -> Result<Build> {
-    resolve_build(args, false, None)
+    resolve_build(args, BuildMode::Run)
 }
 pub(super) fn literals(doc: &Value) -> bool {
     ["device", "fido", "piv", "openpgp", "oath", "otp"]
@@ -338,24 +344,35 @@ pub(super) const TEMPLATES: &[Template] = &[
     },
 ];
 
-pub(super) fn read_profile(path: &Path) -> Result<String> {
-    let path = if let Some(name) = path.to_str().and_then(|s| s.strip_prefix('@')) {
-        if let Some(template) = TEMPLATES.iter().find(|t| t.id == name) {
-            return Ok(toml::to_string(&(template.fields)())?);
-        }
-        super::library::commands::profile_path(name)?
-    } else {
-        path.to_owned()
+fn read_input(path: &Path) -> Result<(String, Option<String>)> {
+    let Some(name) = path.to_str().and_then(|s| s.strip_prefix('@')) else {
+        return Ok((fs::read_to_string(path).context("read key profile")?, None));
     };
-    fs::read_to_string(path).context("read key profile")
+    if let Some(template) = TEMPLATES.iter().find(|t| t.id == name) {
+        return Ok((toml::to_string(&(template.fields)())?, None));
+    }
+    let entry = library::Catalog::open()?.find(library::Kind::Profile, name)?;
+    let id = entry.info["id"].as_str().context("missing profile ID")?;
+    let text = fs::read_to_string(entry.dir.join("profile.toml")).context("read key profile")?;
+    Ok((text, Some(id.into())))
 }
+
+pub(super) fn read_profile(path: &Path) -> Result<String> {
+    Ok(read_input(path)?.0)
+}
+
 fn load(args: &NewKey) -> Result<Profile> {
-    let txt = match &args.profile {
-        Some(path) => read_profile(path)?,
-        None => "version = 1".into(),
+    Ok(load_input(args)?.0)
+}
+
+fn load_input(args: &NewKey) -> Result<(Profile, Option<history::Origin>)> {
+    let (txt, id) = match &args.profile {
+        Some(path) => read_input(path)?,
+        None => ("version = 1".into(), None),
     };
     let mut p: Profile = parse(&txt)?;
     ensure!(p.version == 1, "unsupported profile version");
+    let origin = id.map(|id| history::Origin::new(id, &p));
     if let Some(rev) = &args.revision {
         ensure!(
             p.build.revision.as_ref().is_none_or(|s| s == rev),
@@ -366,7 +383,7 @@ fn load(args: &NewKey) -> Result<Profile> {
     if let Some(rev) = &p.build.revision {
         source::validate(rev)?;
     }
-    Ok(p)
+    Ok((p, origin))
 }
 pub(super) fn build(
     args: &NewKey,
@@ -418,7 +435,10 @@ pub(super) fn build(
         let mut key = args.clone();
         key.backend = backend;
         ensure!(!stopping.load(Ordering::Relaxed), "build interrupted");
-        let result = resolve_build(&key, true, sources.as_ref());
+        let mode = sources
+            .as_ref()
+            .map_or(BuildMode::Check, BuildMode::Compile);
+        let result = resolve_build(&key, mode);
         // Ctrl+C also reaches Cargo. Drop the working copy before returning
         // instead of treating its exit as a reason to build the other backend.
         ensure!(!stopping.load(Ordering::Relaxed), "build interrupted");
@@ -456,56 +476,114 @@ pub(super) fn build(
         success,
     ))
 }
-fn resolve_build(
-    args: &NewKey,
-    validate_only: bool,
-    source: Option<&source::Sources>,
-) -> Result<Build> {
+
+enum BuildMode<'a> {
+    Run,
+    Check,
+    Desktop(&'a dyn Fn()),
+    Compile(&'a source::Sources),
+}
+
+fn stored_build(args: &NewKey) -> Result<Option<Value>> {
+    let Some(src) = args.restore.as_ref().or(args.store.as_ref()) else {
+        return Ok(None);
+    };
+    if !src.join(".rs-key-lab").is_file() {
+        return Ok(None);
+    }
+    [".build.json", "manifest.json"]
+        .map(|file| src.join(file))
+        .into_iter()
+        .find(|path| path.is_file())
+        .map(|path| store::read(&path))
+        .transpose()
+}
+
+// A profile, saved state or exact build can select a touchscreen without a preview.
+pub(super) fn apply_desktop_input(args: &mut NewKey) -> Result<()> {
+    if !args.free_button {
+        return Ok(());
+    }
+    args.free_button = if args.auto || args.board.as_deref() == Some("display") {
+        false
+    } else if let Some(id) = args.device.as_deref().or(args.snapshot.as_deref()) {
+        let kind = if args.device.is_some() {
+            library::Kind::Device
+        } else {
+            library::Kind::Snapshot
+        };
+        library::Catalog::open()?.find(kind, id)?.info["board"] == "default"
+    } else if let Some(info) = stored_build(args)? {
+        info["board"] == "default"
+    } else if let Some(board) = load(args)?.build.board {
+        board == "default"
+    } else if let Some(id) = &args.build_id {
+        cache::by_id(args, id)?.manifest["plan"]["board"] == "default"
+    } else {
+        true
+    };
+    Ok(())
+}
+
+// Resolve before creating a library entry or starting the owner's boot timer.
+pub(super) fn prepare_desktop(args: &mut NewKey, building: &dyn Fn()) -> Result<()> {
+    if args.device.is_some()
+        || args.snapshot.is_some()
+        || args.restore.is_some()
+        || args.image.is_some()
+        || args.build_id.is_some()
+        || args.revision.is_some()
+        || (args.profile.is_none() && args.features.is_none())
+    {
+        return Ok(());
+    }
+    let build = resolve_build(args, BuildMode::Desktop(building))?;
+    args.build_id = build.metadata["build_id"].as_str().map(str::to_owned);
+    Ok(())
+}
+
+fn resolve_build(args: &NewKey, mode: BuildMode<'_>) -> Result<Build> {
+    let validate_only = !matches!(mode, BuildMode::Run);
+    let source = match mode {
+        BuildMode::Compile(src) => Some(src),
+        _ => None,
+    };
     ensure!(
         args.backend != Backend::Both,
         "choose native or picoem for one key"
     );
-    let mut p = load(args)?;
+    let (mut p, origin) = load_input(args)?;
     let mut exact = args.build_id.clone();
     let mut saved_revision = None;
     let mut saved_build = None;
     let settings = settings(&mut p, args.secrets.as_deref(), validate_only)?;
-    if let Some(src) = args.restore.as_ref().or(args.store.as_ref())
-        && src.join(".rs-key-lab").is_file()
-    {
-        let meta = [".build.json", "manifest.json"]
-            .map(|f| src.join(f))
-            .into_iter()
-            .find(|f| f.is_file());
-        if let Some(path) = meta {
-            let info = store::read(&path)?;
+    if let Some(info) = stored_build(args)? {
+        ensure!(
+            args.profile.is_none(),
+            "cannot apply a profile over a store"
+        );
+        saved_build = Some(info.clone());
+        saved_revision = info["revision"].as_str().map(str::to_owned);
+        if let Some(id) = info["build_id"].as_str() {
             ensure!(
-                args.profile.is_none(),
-                "cannot apply a profile over a store"
+                exact.as_deref().is_none_or(|s| s == id),
+                "stored build_id differs"
             );
-            saved_build = Some(info.clone());
-            saved_revision = info["revision"].as_str().map(str::to_owned);
-            if let Some(id) = info["build_id"].as_str() {
-                ensure!(
-                    exact.as_deref().is_none_or(|s| s == id),
-                    "stored build_id differs"
-                );
-                exact = Some(id.to_owned());
-            }
-            if let Some(r) = info["requested_revision"].as_str() {
-                ensure!(
-                    p.build.revision.as_deref().is_none_or(|s| s == r),
-                    "stored revision differs"
-                );
-                p.build.revision = Some(r.to_owned());
-            }
-            p.build.board = info["board"].as_str().map(str::to_owned);
-            p.build.features = Some(serde_json::from_value(info["features"].clone())?);
-            if let Some(usb) = info.get("usb") {
-                p.usb = serde_json::from_value(usb.clone())?;
-            }
-            p.identity.chip_id = info["identity"].as_str().map(str::to_owned);
+            exact = Some(id.to_owned());
         }
+        if let Some(r) = info["requested_revision"].as_str() {
+            ensure!(
+                p.build.revision.as_deref().is_none_or(|s| s == r),
+                "stored revision differs"
+            );
+            p.build.revision = Some(r.to_owned());
+        }
+        p.build.board = info["board"].as_str().map(str::to_owned);
+        p.build.features = Some(serde_json::from_value(info["features"].clone())?);
+        if let Some(usb) = info.get("usb") {
+            p.usb = serde_json::from_value(usb.clone())?;
+        }
+        p.identity.chip_id = info["identity"].as_str().map(str::to_owned);
     }
     let mut cached = exact
         .as_deref()
@@ -587,7 +665,29 @@ fn resolve_build(
                             || cache::effective(&features)?
                                 != cache::effective(&compiled_features())?)))))
     {
-        cached = Some(cache::find(args, board, &features, requested)?);
+        cached = Some(
+            match (cache::find(args, board, &features, requested)?, mode) {
+                (Some(entry), _) => entry,
+                // A profile may name a remote revision. Only an explicit build can fetch it.
+                (None, BuildMode::Desktop(building))
+                    if requested.is_none() && saved_build.is_none() =>
+                {
+                    building();
+                    let src = source::obtain(args, None, None)
+                        .context("Could not unpack bundled device sources")?;
+                    cache::compile(args, board, &features, &src).with_context(|| {
+                        format!(
+                            "Could not build {} from bundled sources",
+                            args.backend.name()
+                        )
+                    })?
+                }
+                (None, _) => bail!(
+                    "offline build not found, use rsk-emu build --backend {} with the same profile or --build-id",
+                    args.backend.name()
+                ),
+            },
+        );
     }
     if let Some(artifact) = &cached {
         let plan = &artifact.manifest["plan"];
@@ -754,6 +854,7 @@ fn resolve_build(
         metadata["sha256"] = record["artifacts"][args.backend.name()].clone();
     }
     Ok(Build {
+        origin,
         executable,
         metadata,
         display,

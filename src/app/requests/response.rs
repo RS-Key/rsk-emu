@@ -16,6 +16,7 @@ mod data;
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Reader(u8),
+    Async(Option<Operation>),
     Hid(u8),
     Ctap(Option<u8>),
     Otp(u8),
@@ -33,7 +34,11 @@ impl Kind {
             Self::Card(app, a.ins, a.p1, a.p2)
         }
     }
-    pub fn continuation(self) -> bool {
+    pub fn keeps_chain(self) -> bool {
+        // An EXECUTE may replace the applet's tail even if its receipt is lost.
+        self.continuation() || matches!(self, Self::Async(op) if op != Some(Operation::Execute))
+    }
+    fn continuation(self) -> bool {
         matches!(self, Self::Card(_, INS_GET_RESPONSE, _, _))
     }
 }
@@ -127,6 +132,25 @@ fn apdu(kind: Kind, id: u64, bytes: &[u8], chain: &mut Option<Chain>, out: &mut 
     let sw = Sw::new(*hi, *lo);
     out.status = format!("{:04X}", sw.0);
     out.result = card_status(sw);
+    if let Kind::Async(op) = kind {
+        if sw.is_ok() {
+            out.result = controls::result(op, body);
+        }
+        out.hide(body.len());
+        out.bytes(&sw.to_bytes());
+        return;
+    }
+    if matches!(kind, Kind::Ctap(_)) && sw.0 == 0x9100 {
+        out.result = match body {
+            [1] => "Processing",
+            [2] => "Waiting for user presence",
+            _ => "Unknown CTAP progress",
+        }
+        .into();
+        out.hide(body.len());
+        out.bytes(&sw.to_bytes());
+        return;
+    }
     let mut previous = chain.take().filter(|_| kind.continuation());
     if let Some(parts) = &mut previous {
         out.origin = Some(parts.origin);

@@ -290,6 +290,16 @@ pub(super) fn field_rect(row: Rect, width: f32) -> Rect {
     Rect::from_center_size(field.center(), vec2(field.width(), field.height().min(34.)))
 }
 
+pub(super) fn menu(res: &Response) -> Popup<'_> {
+    let padding = res.ctx.style().spacing.button_padding;
+    Popup::menu(res)
+        .gap(res.ctx.style().spacing.item_spacing.y)
+        .style(move |s: &mut Style| {
+            egui::containers::menu::menu_style(s);
+            s.spacing.button_padding = padding;
+        })
+}
+
 pub(super) fn dropdown(
     ui: &mut Ui,
     rect: Rect,
@@ -337,7 +347,8 @@ pub(super) fn control(ui: &mut Ui, r: Rect, name: &str, symbol: Icon, bg: Color3
     if res.has_focus() {
         outline(ui, r, BLUE);
     } else if !light && bg != Color32::TRANSPARENT {
-        outline(ui, r, if hot { MUTED } else { BORDER });
+        let edge = tone(ui, BORDER).lerp_to_gamma(tone(ui, MUTED), t);
+        p.rect_stroke(r, 7, Stroke::new(1_f32, edge), StrokeKind::Inside);
     }
     if name.is_empty() {
         icon(ui, r.center(), symbol, fg);
@@ -376,13 +387,15 @@ pub(super) fn input(ui: &mut Ui, r: Rect, text: &mut String, hint: &str) -> Resp
             .margin(egui::Margin::symmetric(8, 7)),
     )
 }
+pub(super) fn dialog_frame(ctx: &Context) -> Frame {
+    Frame::window(&ctx.style())
+        .inner_margin(Margin::symmetric(24, 18))
+        .corner_radius(16)
+}
+
 pub(super) fn dialog(ctx: &Context, id: impl std::hash::Hash) -> Modal {
     Modal::new(Id::new(id))
-        .frame(
-            Frame::window(&ctx.style())
-                .inner_margin(Margin::symmetric(24, 18))
-                .corner_radius(16),
-        )
+        .frame(dialog_frame(ctx))
         .backdrop_color(Color32::from_rgba_unmultiplied(11, 15, 21, 115))
 }
 pub(super) fn modal_title(ui: &mut Ui, name: &str) -> bool {
@@ -431,6 +444,8 @@ pub(super) fn tabs<T: Copy + PartialEq>(
 ) {
     line(ui, r);
     let mut x = 0.;
+    let selected = *active;
+    let mut underline = None;
     for &(tab, name) in choices {
         let w = ui
             .painter()
@@ -445,16 +460,15 @@ pub(super) fn tabs<T: Copy + PartialEq>(
         if res.has_focus() {
             outline(ui, a, BLUE);
         }
-        let current = *active == tab;
-        if current {
-            fill(ui, super::footer(a, 2.), BLUE);
+        if *active == tab {
+            underline = Some(vec2(x, w));
         }
         label(
             ui,
             a,
             name,
             small(),
-            if current {
+            if selected == tab {
                 BLUE
             } else if res.hovered() {
                 INK
@@ -464,12 +478,17 @@ pub(super) fn tabs<T: Copy + PartialEq>(
         );
         x += w + 22.;
     }
+    if let Some(target) = underline {
+        let pos = super::motion::slide(ui, ui.id().with("tab underline"), target);
+        fill(ui, cell(super::footer(r, 2.), pos.x, pos.y), BLUE);
+    }
 }
 pub(super) fn motion(ui: &Ui, id: Id, active: bool) -> f32 {
     if ui.style().animation_time == 0. {
         return f32::from(active);
     }
-    ui.ctx().animate_bool(id, active)
+    ui.ctx()
+        .animate_bool_with_easing(id, active, emath::easing::cubic_out)
 }
 
 pub(super) fn switch(ui: &mut Ui, r: Rect, name: &str, on: &mut bool) {
@@ -477,7 +496,7 @@ pub(super) fn switch(ui: &mut Ui, r: Rect, name: &str, on: &mut bool) {
     if res.clicked() {
         *on = !*on;
     }
-    let track = Rect::from_center_size(r.right_center() - vec2(17., 0.), vec2(34., 20.));
+    let track = Rect::from_center_size(r.right_center() - vec2(20., 0.), vec2(34., 20.));
     let t = motion(ui, res.id, *on);
     ui.painter()
         .rect_filled(track, 10, tone(ui, HEAD).lerp_to_gamma(tone(ui, BLUE), t));
@@ -497,12 +516,20 @@ pub(super) fn switch(ui: &mut Ui, r: Rect, name: &str, on: &mut bool) {
         ),
         StrokeKind::Inside,
     );
+    if res.has_focus() {
+        ui.painter().rect_stroke(
+            track.expand(3.),
+            13,
+            Stroke::new(2_f32, tone(ui, BLUE)),
+            StrokeKind::Inside,
+        );
+    }
     ui.painter().circle_filled(
         track.center() + vec2(14. * t - 7., 0.),
         6.,
         tone(ui, if *on { ON_ACTION } else { SUB }),
     );
-    label(ui, super::cell(r, 0., r.width() - 45.), name, body(), INK);
+    label(ui, super::cell(r, 0., r.width() - 48.), name, body(), INK);
 }
 pub(super) fn counter(ui: &Ui, r: Rect, text: &str) {
     let h = Rect::from_center_size(r.center(), vec2(r.width(), 21.));

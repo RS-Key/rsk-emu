@@ -18,7 +18,7 @@ impl Destructive {
             Self::Restore => ("Restore initial state", "restore"),
         }
     }
-    fn confirm(self, d: &mut Device, ctx: &egui::Context) {
+    pub(super) fn confirm(self, d: &mut Device, ctx: &egui::Context) {
         let (name, op) = self.action();
         let message = match self {
             Self::Bootsel => concat!(
@@ -28,8 +28,14 @@ impl Destructive {
             Self::Restore => {
                 "Disconnect USB, discard changes to this temporary key and restart from its initial state?"
             }
-            Self::Stop if session::enabled(&d.status, "restore") => {
+            Self::Stop if d.temporary() => {
                 "Disconnect USB and stop this key? Its temporary state will be deleted."
+            }
+            Self::Stop
+                if d.status["device_id"].is_null()
+                    && (d.status["bootloader"] == true || d.status["fault"] == true) =>
+            {
+                "Disconnect USB and stop this key? Stopping a temporary key deletes its credentials."
             }
             Self::Stop => "Disconnect USB and stop this key? Its store will remain on disk.",
         };
@@ -74,7 +80,7 @@ impl Destructive {
     }
 }
 
-fn menu_item(ui: &mut Ui, name: &str, glyph: Icon, danger: bool) -> bool {
+pub(super) fn menu_item(ui: &mut Ui, name: &str, glyph: Icon, danger: bool) -> bool {
     let r = band(ui, 34.);
     let res = click(ui, r, name, name);
     if res.hovered() || res.has_focus() {
@@ -96,23 +102,18 @@ fn menu_item(ui: &mut Ui, name: &str, glyph: Icon, danger: bool) -> bool {
     res.clicked()
 }
 
-pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
+pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect, view: View) -> f32 {
     let mut x = r.width();
     if d.active() {
         let menu = tail(r, 34.);
         let res = tool(ui, menu, "Key actions", Icon::More);
         let compact = r.width() < 520.;
-        egui::Popup::menu(&res).show(|ui| {
+        style::menu(&res).show(|ui| {
             ui.set_width(220.);
             ui.spacing_mut().interact_size.y = 34.;
-            ui.spacing_mut().button_padding = vec2(12., 7.);
             ui.style_mut().visuals.button_frame = false;
-            if menu_item(ui, "Tests & recordings", Icon::Test, false) {
+            if view == View::Focus && menu_item(ui, "Tests", Icon::Test, false) {
                 d.tab = Tab::Tests;
-                ui.close();
-            }
-            if menu_item(ui, "Device & build", Icon::Chip, false) {
-                d.tab = Tab::Build;
                 ui.close();
             }
             if compact {
@@ -130,7 +131,9 @@ pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
                     }
                 }
             }
-            ui.separator();
+            if compact || view == View::Focus {
+                ui.separator();
+            }
             if let Some(controller) = d.status["controller"].as_str() {
                 ui.label(format!("Input held by {controller}"));
                 if ui.button("Take control").clicked() {
@@ -202,13 +205,40 @@ pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
     }
     x
 }
+const TEMPORARY_WIDTH: f32 = 108.;
+
+pub(super) fn temporary_badge(ui: &Ui, r: Rect) {
+    let rect = Rect::from_center_size(r.center(), vec2(TEMPORARY_WIDTH, 24.));
+    ui.painter().rect_filled(rect, 6, tone(ui, ALERT));
+    icon(ui, rect.left_center() + vec2(15., 0.), Icon::Clock, AMBER);
+    label(ui, rest(rect, 29.), "Temporary", small(), AMBER);
+    ui.interact(rect, ui.id().with("temporary"), egui::Sense::hover())
+        .on_hover_text(TEMPORARY_HINT);
+}
+
 pub(super) fn connection(ui: &Ui, d: &Device, r: Rect) {
-    let (label_text, c) = if d.active() && d.status["bootloader"] == true {
+    const EXPORT_ONLY: &str = "Export only";
+    let r = if !d.temporary() {
+        r
+    } else if r.width() < 336. {
+        temporary_badge(ui, cell(r, 0., TEMPORARY_WIDTH).translate(vec2(0., -13.)));
+        Rect::from_center_size(r.center() + vec2(0., 13.), vec2(r.width(), 22.))
+    } else {
+        temporary_badge(ui, cell(r, 0., TEMPORARY_WIDTH));
+        rest(r, TEMPORARY_WIDTH + 12.)
+    };
+    let state = d.state();
+    let export = d.active() && d.status["host"] == false && d.status["transport"] == "usbip";
+    let boot = d.active() && d.status["bootloader"] == true;
+    let show_export = export && state == State::Export && !boot;
+    let (label_text, c) = if boot {
         ("BOOTSEL", BLUE)
-    } else if d.state() == State::Waiting && d.status["usb"] == true {
+    } else if show_export {
+        (EXPORT_ONLY, BLUE)
+    } else if state == State::Waiting && d.status["usb"] == true {
         State::Ready.caption()
     } else {
-        d.state().caption()
+        state.caption()
     };
     ui.painter()
         .circle_filled(r.left_center() + vec2(4., 0.), 4., tone(ui, c));
@@ -226,17 +256,25 @@ pub(super) fn connection(ui: &Ui, d: &Device, r: Rect) {
         SUB,
     );
     label(ui, cell(r, end + 9., 12.), "·", small(), MUTED);
-    label(
-        ui,
-        rest(r, end + 48.),
-        if r.width() - end < 185. {
-            backend(&d.status).to_owned()
+    let engine = backend(&d.status);
+    let detail = if r.width() - end < 185. {
+        if export && !show_export {
+            EXPORT_ONLY
         } else {
-            format!("{}   ·   {}", backend(&d.status), transport(&d.status))
-        },
-        small(),
-        SUB,
-    );
+            engine
+        }
+        .to_owned()
+    } else {
+        let usb = if show_export {
+            "USB/IP".into()
+        } else if export {
+            EXPORT_ONLY.into()
+        } else {
+            transport(&d.status)
+        };
+        format!("{engine}   ·   {usb}")
+    };
+    label(ui, rest(r, end + 48.), detail, small(), SUB);
     ui.interact(r, ui.id().with("connection"), egui::Sense::hover())
         .on_hover_text(format!(
             "{} · {} · {} · Attachment {}",
@@ -266,21 +304,16 @@ pub(super) fn heading(ui: &Ui, d: &Device, r: Rect, font: egui::FontId) -> Rect 
 pub(super) fn toolbar(ui: &mut Ui, d: &mut Device, r: Rect) -> Rect {
     line(ui, r);
     let a = inset(row(r, 16., 35.), 24.);
-    let mut x = actions(ui, d, a);
-    let rec = d.status["record"].is_string();
-    let w = if rec { 118. } else { 96. };
+    let mut x = actions(ui, d, a, View::Workbench);
+    let w = 150.;
     if x > w + 350. && d.active() {
         let b = cell(a, x - w, w);
-        if button(
-            ui,
-            b,
-            if rec { "Recording" } else { "Record" },
-            Icon::Record,
-        )
-        .clicked()
-        {
-            d.tab = Tab::Tests;
+        if d.recording() {
+            capture::stop(ui, d, b);
+        } else {
+            capture::start(ui, d, b, None);
         }
+        motion::changed(ui, ui.id().with("record-change"), b, d.recording(), BLUE);
         x -= w + 10.;
     }
     let head = heading(
@@ -293,7 +326,7 @@ pub(super) fn toolbar(ui: &mut Ui, d: &mut Device, r: Rect) -> Rect {
     connection(ui, d, cell(a, head.width() + 34., x - head.width() - 42.));
     head
 }
-fn pending(ui: &mut Ui, d: &mut Device, r: Rect) {
+pub(super) fn pending(ui: &mut Ui, d: &mut Device, r: Rect) {
     fill(ui, r, ALERT);
     fill(ui, cell(r, 0., 2.), AMBER);
     icon(ui, r.left_center() + vec2(30., 0.), Icon::Alert, AMBER);
@@ -342,122 +375,8 @@ fn pending(ui: &mut Ui, d: &mut Device, r: Rect) {
     );
 }
 pub(super) fn response(ui: &mut Ui, d: &mut Device, r: Rect, shortcuts: bool) {
-    if !d.board.accepts_input()
-        || d.prompt["request"] != d.status["request"]
-        || !d.status["request"].is_string()
-    {
-        return;
-    }
-    let mut actions = child(ui, ("presence", input_id(d)), r);
-    let can = |op| session::enabled(&d.prompt, op) && d.can(op);
-    let touch = can("touch");
-    let deny = can("deny");
-    if touch {
-        let button = d.status["panel"] == false;
-        let name = if button { "Press BOOT" } else { "Confirm" };
-        let a = cell(r, 0., r.width() - if deny { 87. } else { 0. });
-        let res = click(&mut actions, a, "touch", name);
-        ui.painter().rect_filled(a, 8, tone(ui, PRIMARY));
-        if res.has_focus() || res.hovered() {
-            outline(ui, a, INK);
-        }
-        let big = a.height() > 40.;
-        let fs = if big { 15. } else { 13. };
-        icon(
-            ui,
-            a.left_center() + vec2(if big { 25. } else { 17. }, 0.),
-            Icon::Pointer,
-            ON_ACTION,
-        );
-        label(
-            ui,
-            rest(a, if big { 45. } else { 32. }),
-            name,
-            strong(fs),
-            ON_ACTION,
-        );
-        if button && shortcuts && a.width() >= 160. {
-            let kbd = tail(
-                inset(a, if big { 18. } else { 10. }),
-                if big { 51. } else { 44. },
-            )
-            .shrink2(vec2(0., (a.height() - 24.) / 2.));
-            outline(ui, kbd, ON_ACTION);
-            ui.painter().text(
-                kbd.center(),
-                egui::Align2::CENTER_CENTER,
-                "Space",
-                egui::FontId::monospace(11.),
-                tone(ui, ON_ACTION),
-            );
-        }
-        if res.clicked() {
-            d.send(ui.ctx(), "Responding…", json!({"action":"touch"}));
-        }
-    }
-    if deny {
-        let a = tail(r, 76.);
-        let res = click(&mut actions, a, "deny", "Deny");
-        if res.hovered() || res.has_focus() {
-            outline(ui, a, BAD);
-        }
-        ui.painter().text(
-            a.center(),
-            egui::Align2::CENTER_CENTER,
-            "Deny",
-            body(),
-            tone(ui, BAD),
-        );
-        if res.clicked() {
-            d.send(ui.ctx(), "Responding…", json!({"action":"deny"}));
-        }
-    }
-}
-fn tabs(ui: &mut Ui, d: &mut Device, r: Rect) {
-    line(ui, r);
-    let mut x = 24.;
-    for (tab, name) in [
-        (Tab::Workspace, "Board"),
-        (Tab::Events, "Events"),
-        (Tab::Build, "Device & build"),
-        (Tab::Tests, "Tests & recordings"),
-    ] {
-        let text = if tab == Tab::Events {
-            format!("{name}  {}", d.inspector.len())
-        } else {
-            name.into()
-        };
-        let w = ui
-            .painter()
-            .layout_no_wrap(text.clone(), body(), INK)
-            .size()
-            .x;
-        let a = cell(r, x, w);
-        let res = click(ui, a, name, name);
-        if res.clicked() && tab != d.tab {
-            d.inspector.reveal();
-            d.board.lock();
-            d.tab = tab;
-            d.contact = None;
-        }
-        if d.tab == tab {
-            fill(ui, footer(a, 2.), BLUE);
-        }
-        if res.has_focus() {
-            outline(ui, a, BLUE);
-        }
-        label(
-            ui,
-            a,
-            &text,
-            body(),
-            if d.tab == tab || res.hovered() {
-                INK
-            } else {
-                SUB
-            },
-        );
-        x += w + 24.;
+    if let Some(prompt) = buttons::Row::prompt(d) {
+        prompt.show(ui, d, r, shortcuts);
     }
 }
 pub(super) fn input_id(d: &Device) -> (Option<&str>, Option<u64>, Option<u64>) {
@@ -481,30 +400,15 @@ pub(super) fn boot_info(s: &Value) -> String {
         "Connect USB to use picotool.".into()
     }
 }
-pub(super) fn gestures(ui: &mut Ui, d: &mut Device, r: Rect) {
+pub(super) fn gestures(ui: &mut Ui, d: &mut Device, r: Rect, hold_ms: u16) {
     header(ui, row(r, 0., 40.), "Physical button");
     let a = inset(r, 16.);
     if !d.active() {
         label(ui, row(a, 50., 30.), "Button unavailable", body(), SUB);
     } else if session::enabled(&d.status, "button") {
         label(ui, row(a, 50., 30.), "Button gestures", body(), SUB);
-        for (i, (name, gesture)) in [("Click", "click"), ("Hold", "hold")]
-            .into_iter()
-            .enumerate()
-        {
-            let b = cell(row(a, 86., 32.), i as f32 * 104., 96.);
-            let mut action = child(ui, gesture, b);
-            if !d.can("button") || d.status["waiting"] == true {
-                action.disable();
-            }
-            if button(&mut action, b, name, Icon::None).clicked() {
-                d.send(
-                    ui.ctx(),
-                    "Sending gesture…",
-                    json!({"action":"button","gesture":gesture}),
-                );
-            }
-        }
+        let controls = cell(row(a, 86., 36.), 0., a.width().min(263.));
+        buttons::Row::Gestures(hold_ms).show(ui, d, controls, false);
     } else {
         let auto = d.status["build"]["presence"] == "auto";
         label(
@@ -534,7 +438,7 @@ fn workspace(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, keys: boo
     let left = cell(r, 0., width);
     let right = rest(r, width);
     if d.status["bootloader"] != true && d.status["panel"].is_null() {
-        gestures(ui, d, row(left, 0., 180.));
+        gestures(ui, d, row(left, 0., 180.), prefs.hold_ms);
         metadata::summary(ui, d, below(left, 180.));
     } else {
         board::show(ui, d, left, prefs, keys);
@@ -588,7 +492,7 @@ pub(super) fn notices(ui: &mut Ui, d: &mut Device, mut area: Rect) -> Rect {
     }
     let series = &d.status["series"];
     let mut tasks = Vec::new();
-    if d.tab != Tab::Workspace && d.active() && d.status["record"].is_string() {
+    if !matches!(d.tab, Tab::Workspace | Tab::Tests) && d.recording() {
         tasks.push(String::from("Recording"));
     }
     if d.active() && series.is_object() {
@@ -620,11 +524,12 @@ pub(super) fn show(
     r: Rect,
     prefs: Preferences,
     keys: bool,
+    update: Option<&profile::history::Update>,
 ) -> (bool, Rect) {
     board::led_dialog(ui.ctx(), d, prefs.pico);
     if prefs.view == View::Focus {
         d.tab = Tab::Workspace;
-        let head = focus::show(ui, d, r, prefs, keys);
+        let head = focus::show(ui, d, r, prefs, keys, update);
         if let Some(item) = d.confirm {
             item.confirm(d, ui.ctx());
         }
@@ -632,35 +537,13 @@ pub(super) fn show(
     }
     let head = toolbar(ui, d, row(r, 0., 68.));
     let mut area = below(r, 68.);
-    if d.state() == State::Waiting && (d.tab != Tab::Workspace || d.status["panel"] == true) {
+    if d.state() == State::Waiting && d.status["panel"] == true {
         pending(ui, d, row(area, 0., 68.));
         area = below(area, 68.);
     }
     let area = notices(ui, d, area);
-    let a = if d.tab == Tab::Workspace {
-        area
-    } else {
-        tabs(ui, d, row(area, 0., 40.));
-        below(area, 40.)
-    };
-    let mut page = child(ui, ("tab", d.tab as u8), a);
-    match d.tab {
-        Tab::Workspace => workspace(&mut page, d, a, prefs, keys),
-        Tab::Events => d.inspector.show(&mut page),
-        Tab::Build => {
-            if d.active() {
-                metadata::show(&mut page, &d.status, a);
-            } else {
-                warning(
-                    &mut page,
-                    row(a, 0., 28.),
-                    "Last known device and build information",
-                );
-                metadata::show(&mut page, &d.status, below(a, 28.));
-            }
-        }
-        Tab::Tests => tests_tab::show(&mut page, d, a),
-    }
+    let area = profile_changes::notice(ui, d, area, update);
+    workspace(&mut child(ui, "workspace", area), d, area, prefs, keys);
     if let Some(item) = d.confirm {
         item.confirm(d, ui.ctx());
     }

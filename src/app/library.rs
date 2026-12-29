@@ -462,7 +462,7 @@ pub(super) fn create(name: &str, mut key: NewKey) -> Result<Value> {
         "create owns its name and storage"
     );
     if let Some(s) = key.snapshot.as_deref() {
-        check_selection(&key)?;
+        check_selection(&key, None)?;
         return Catalog::open()?.duplicate(Kind::Snapshot, s, Kind::Device, name);
     }
     let cat = Catalog::open()?;
@@ -475,11 +475,19 @@ pub(super) fn create(name: &str, mut key: NewKey) -> Result<Value> {
     key.export_only = true;
     key.usbredir = None;
     key.wait_pcsc = false;
-    control::initialize(key)?;
+    if let Some(origin) = control::initialize(key)? {
+        origin.save(stage.path(), &generation)?;
+    }
     Catalog::open()?.publish(Kind::Device, name, None, stage, &generation)
 }
 
-fn check_selection(key: &NewKey) -> Result<()> {
+fn check_selection(key: &NewKey, saved: Option<&Entry>) -> Result<()> {
+    // An external ELF has no cache entry. Workspace::open checks its saved digest.
+    let external = saved.is_some_and(|entry| {
+        entry.info["backend"] == "picoem"
+            && entry.info["build_id"].is_null()
+            && entry.info["revision"].is_null()
+    });
     ensure!(
         key.profile.is_none()
             && key.secrets.is_none()
@@ -489,7 +497,7 @@ fn check_selection(key: &NewKey) -> Result<()> {
             && key.revision.is_none()
             && key.board.is_none()
             && key.build_id.is_none()
-            && key.image.is_none(),
+            && (key.image.is_none() || external),
         "saved state already specifies its build and configuration"
     );
     Ok(())
@@ -502,9 +510,9 @@ pub(super) fn select(key: &mut NewKey) -> Result<Option<File>> {
         (None, None) => return Ok(None),
         _ => bail!("choose a device or snapshot"),
     };
-    check_selection(key)?;
     let cat = Catalog::open()?;
     let e = cat.find(kind, which)?;
+    check_selection(key, Some(&e))?;
     let guard = if kind == Kind::Device {
         e.idle()?
     } else {

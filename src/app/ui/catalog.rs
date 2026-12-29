@@ -2,434 +2,294 @@
 // Copyright (C) 2026 RS-Key contributors
 
 use super::*;
+use actions::{Action, Choice, Form};
 use library::{Catalog, Kind, commands};
+
+mod actions;
+mod rows;
+
+const TABS: [(Kind, &str); 3] = [
+    (Kind::Device, "Devices"),
+    (Kind::Snapshot, "Snapshots"),
+    (Kind::Profile, "Profiles"),
+];
+
 #[derive(Default)]
 pub(super) struct Browser {
+    pub(super) updates: profile::history::Updates,
     pub(super) profiles: Option<profiles::Picker>,
     pub(super) draft: Option<form::Draft>,
     data: Value,
     tab: usize,
     selected: String,
     source: Option<String>,
-    name: String,
-    file: String,
-    description: String,
-    editing: String,
-    confirm: bool,
-    notice: String,
-    job: Option<Job<Value>>,
+    model: board::Preview,
+    setup: Option<Result<editor::Setup>>,
+    loading: Option<Job<editor::Setup>>,
+    form: Option<Form>,
+    notice: Option<(String, egui::Color32)>,
+    building: connection::BuildProgress,
+    job: Option<Job<(Action, Value)>>,
+    scan: Option<Job<Value>>,
     next: Option<Instant>,
+    reveal: bool,
+    #[cfg(test)]
+    fixture: bool,
 }
+
+fn entry_id(entry: &Value) -> &str {
+    entry["id"]
+        .as_str()
+        .or_else(|| entry["name"].as_str())
+        .unwrap_or_default()
+}
+
 impl Browser {
-    fn reset_selection(&mut self) {
-        self.selected.clear();
-        self.source = None;
-        self.confirm = false;
-        self.name.clear();
-        self.file.clear();
-        self.notice.clear();
-        self.next = None;
+    #[cfg(test)]
+    pub(super) fn fixture(data: Value) -> Self {
+        Self {
+            data,
+            fixture: true,
+            ..Default::default()
+        }
     }
+
+    fn kind(&self) -> Kind {
+        TABS[self.tab].0
+    }
+
+    pub(super) fn hint(&self) -> &'static str {
+        match self.kind() {
+            Kind::Device => "Open a running key or start a saved device.",
+            Kind::Snapshot => "Try a saved state on a copy or restore a stopped device.",
+            Kind::Profile => "Choose a profile to configure a new key.",
+        }
+    }
+
+    pub(super) fn cancel(&mut self) -> bool {
+        if self.form.take().is_some() {
+            self.notice = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn select(&mut self, id: String) {
+        self.selected = id;
+        self.model = board::Preview::default();
+        self.form = None;
+        self.setup = None;
+        self.loading = None;
+        self.notice = None;
+        self.reveal = !self.selected.is_empty();
+    }
+
+    pub(super) fn refresh(&mut self) {
+        self.scan = None;
+        self.next = None;
+        self.setup = None;
+        self.loading = None;
+    }
+
     pub(super) fn browse(&mut self, kind: Kind) {
-        self.reset_selection();
+        self.select(String::new());
+        self.source = None;
         self.tab = match kind {
             Kind::Device => 0,
             Kind::Snapshot => 1,
             Kind::Profile => 2,
         };
+        self.next = None;
     }
+
     pub fn focus(&mut self, id: String) {
-        self.reset_selection();
-        self.tab = 0;
-        self.selected = id;
+        self.browse(Kind::Device);
+        self.select(id);
     }
+
     pub fn selected_device(&self) -> Option<&str> {
-        if self.tab == 0 && library::object_id(&self.selected) {
+        if self.kind() == Kind::Device && library::object_id(&self.selected) {
             Some(&self.selected)
         } else {
             self.source.as_deref()
         }
     }
-    fn related(&mut self, id: String) {
-        self.reset_selection();
-        self.tab = 1;
-        self.source = Some(id);
-    }
-    pub fn show(&mut self, ui: &mut Ui) -> Option<PathBuf> {
-        let mut opened = None;
+
+    fn poll(&mut self, ctx: &egui::Context) -> Option<PathBuf> {
+        if let Some(result) = Job::take(&mut self.scan) {
+            match result {
+                Ok(data) => {
+                    if !self.selected.is_empty()
+                        && !data[self.tab]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .any(|e| entry_id(e) == self.selected)
+                    {
+                        self.select(String::new());
+                    }
+                    self.data = data;
+                }
+                Err(e) => self.notice = Some((format!("{e:#}"), BAD)),
+            }
+        }
+        if let Some(result) = Job::take(&mut self.loading) {
+            self.setup = Some(result);
+        }
         if let Some(result) = Job::take(&mut self.job) {
             match result {
-                Err(e) => self.notice = format!("{e:#}"),
-                Ok(v) if v.is_array() => self.data = v,
-                Ok(v) => {
-                    self.notice = if let Some(backup) = v["backup"]["name"].as_str() {
-                        format!("Previous state saved as {backup}")
-                    } else {
-                        if v["valid"] == true {
-                            "Profile is valid".to_owned()
-                        } else {
-                            "Done".to_owned()
-                        }
-                    };
-                    opened = v["control"].as_str().map(PathBuf::from);
-                    self.next = None;
-                    self.confirm = false;
-                    if v["valid"] != true {
-                        self.name.clear();
-                        self.file.clear();
+                Err(e) => self.notice = Some((format!("{e:#}"), BAD)),
+                Ok((action, v)) => {
+                    self.refresh();
+                    if action != Action::Validate {
+                        self.form = None;
+                    }
+                    if action == Action::Delete {
+                        self.select(String::new());
+                    }
+                    if action == Action::Import
+                        && let Some(id) = v["id"].as_str()
+                    {
+                        self.browse(match v["kind"].as_str() {
+                            Some("snapshots") => Kind::Snapshot,
+                            Some("profiles") => Kind::Profile,
+                            _ => Kind::Device,
+                        });
+                        self.select(id.into());
+                    }
+                    self.notice = Some((action.success(&v), GOOD));
+                    if let Some(control) = v["control"].as_str() {
+                        return Some(control.into());
                     }
                 }
             }
         }
-        let mut job: Option<Box<dyn FnOnce() -> Result<Value> + Send>> = None;
-        ui.spacing_mut().item_spacing.y = 8.;
-        ui.heading("Library");
-        if self.job.is_some() {
+        #[cfg(test)]
+        if self.fixture {
+            return None;
+        }
+        if self.job.is_none()
+            && self.scan.is_none()
+            && self.next.is_none_or(|t| Instant::now() >= t)
+        {
+            self.next = Some(Instant::now() + Duration::from_secs(3));
+            self.scan = Some(Job::spawn(ctx, || {
+                Ok(json!([
+                    commands::devices()?,
+                    commands::list(Kind::Snapshot)?,
+                    commands::list(Kind::Profile)?
+                ]))
+            }));
+        }
+        if self.kind() == Kind::Profile
+            && !self.selected.is_empty()
+            && self.setup.is_none()
+            && self.loading.is_none()
+        {
+            let id = self.selected.clone();
+            self.loading = Some(Job::spawn(ctx, move || {
+                Ok(editor::Editor::load(Some(Path::new(&format!("@{id}"))))?.setup())
+            }));
+        }
+        None
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui) {
+        let head = band(ui, 36.);
+        let mut kind = self.kind();
+        tabs(ui, cell(head, 0., head.width() - 300.), &mut kind, &TABS);
+        if kind != self.kind() {
+            self.browse(kind);
+        }
+        if kind == Kind::Profile
+            && button(
+                ui,
+                cell(head, head.width() - 288., 134.),
+                "New profile",
+                Icon::Add,
+            )
+            .clicked()
+        {
+            self.cancel();
+            self.profiles = Some(profiles::Picker::direct(ui.ctx(), None));
+        }
+        if button(
+            ui,
+            cell(head, head.width() - 146., 102.),
+            "Import…",
+            Icon::Folder,
+        )
+        .clicked()
+        {
+            self.select(String::new());
+            self.form = Some(Form::new(Action::Import, &Value::Null));
+        }
+        if tool(ui, tail(head, 36.), "Refresh", Icon::Refresh).clicked() {
+            self.refresh();
+        }
+        ui.add_space(12.);
+        if let Some(source) = self.source.as_deref() {
+            let name = rows::source_name(&self.data, source).unwrap_or(source);
+            let r = band(ui, 36.);
+            label(
+                ui,
+                cell(r, 0., r.width() - 96.),
+                format!("Snapshots of {name}"),
+                body(),
+                SUB,
+            );
+            if link(ui, tail(r, 80.), "Show all") {
+                self.browse(Kind::Snapshot);
+            }
+            ui.add_space(8.);
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, prefs: Preferences) -> Option<PathBuf> {
+        let opened = self.poll(ui.ctx());
+        let busy = self.job.is_some();
+        ui.add_enabled_ui(!busy, |ui| self.toolbar(ui));
+        if let Some((text, color)) = &self.notice {
+            let text = self.building.message().unwrap_or(text);
+            let bar = band(ui, 32.);
+            let area = if busy {
+                let indicator = cell(bar, 0., 20.);
+                if prefs.animations && motion::permitted(ui.ctx()) {
+                    egui::Spinner::new()
+                        .color(tone(ui, BLUE))
+                        .paint_at(ui, indicator.shrink2(vec2(0., 6.)));
+                } else {
+                    icon(ui, indicator.center(), Icon::Clock, BLUE);
+                }
+                rest(bar, 28.)
+            } else {
+                cell(bar, 0., bar.width() - 40.)
+            };
+            label(ui, area, text, small(), *color);
+            ui.interact(area, ui.id().with("notice"), egui::Sense::hover())
+                .on_hover_text(text);
+            if !busy && tool(ui, tail(bar, 32.), "Dismiss", Icon::Close).clicked() {
+                self.notice = None;
+            }
+            ui.add_space(6.);
+        }
+        if busy {
             ui.disable();
         }
-        ui.horizontal(|ui| {
-            for (i, title) in ["Devices", "Snapshots", "Profiles"].iter().enumerate() {
-                if ui.selectable_value(&mut self.tab, i, *title).changed() {
-                    self.reset_selection();
-                }
-            }
-            if self.tab == 2 && ui.button("New profile").clicked() {
-                self.profiles = Some(profiles::Picker::direct(ui.ctx(), None));
-            }
-            if ui.button("Refresh").clicked() {
-                self.next = None;
-            }
-        });
-        ui.separator();
-        let kind = [Kind::Device, Kind::Snapshot, Kind::Profile][self.tab];
-        if let Some(source) = self.source.clone() {
-            ui.horizontal(|ui| {
-                let name = self.data[0]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|r| r["id"] == source)
-                    .and_then(|r| r["name"].as_str())
-                    .unwrap_or(&source);
-                ui.label(format!("Snapshots of {name}"));
-                if ui.button("Show all").clicked() {
-                    self.reset_selection();
-                }
-            });
-        }
-        let rows = self.data[self.tab]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|v| self.source.as_ref().is_none_or(|id| v["source_id"] == *id))
-            .collect::<Vec<_>>();
-        egui::ScrollArea::vertical()
-            .id_salt("library list")
-            .max_height(ui.available_height() * 0.43)
-            .show(ui, |ui| {
-                if rows.is_empty() {
-                    ui.weak("No entries yet");
-                }
-                egui::Grid::new("entries")
-                    .num_columns(4)
-                    .spacing([20., 10.])
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for v in &rows {
-                            let name = v["name"].as_str().unwrap_or_default();
-                            let selected = self.selected == name || v["id"] == self.selected;
-                            if ui.selectable_label(selected, name).clicked() {
-                                self.selected = v["id"].as_str().unwrap_or(name).into();
-                                self.confirm = false;
-                                self.name.clear();
-                            }
-                            ui.label(if v["process"] == true {
-                                State::from_status(v).caption().0
-                            } else if self.tab == 0 {
-                                sidebar::idle(v).0
-                            } else {
-                                "Saved"
-                            });
-                            ui.label(v["backend"].as_str().unwrap_or_default());
-                            ui.monospace(v["board"].as_str().unwrap_or_default());
-                            ui.end_row();
-                        }
-                    });
-            });
-        ui.separator();
-        let entry = rows
-            .into_iter()
-            .find(|r| r["name"] == self.selected || r["id"] == self.selected)
-            .cloned();
-        if let Some(row) = &entry {
-            ui.horizontal_wrapped(|ui| {
-                ui.strong(row["name"].as_str().unwrap_or_default());
-                ui.monospace(row["id"].as_str().unwrap_or("Temporary instance"));
-            });
-            metadata::raw(ui, "Details", row);
-            if row["unavailable"] == true {
-                ui.colored_label(
-                    tone(ui, AMBER),
-                    "Check the device directory and access permissions.",
-                );
-            }
-            if row["interrupted"] == true {
-                ui.colored_label(tone(ui, AMBER), "Previous session interrupted. Check the key before continuing or restore a known snapshot.");
-            }
-            if row["reserved"] == true && row["process"] != true {
-                ui.weak("The key is in use. Waiting for the control endpoint.");
-                ui.disable();
-            }
-            if let Some(source) = row["source_id"].as_str() {
-                ui.weak(format!("Copied from {source}"));
-            }
-            if kind == Kind::Snapshot {
-                if let Some(id) = row["id"].as_str() {
-                    let saved = row["description"].as_str().unwrap_or_default();
-                    if self.editing != id {
-                        self.editing = id.into();
-                        self.description = saved.into();
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        editor::column(ui, 52., egui::Label::new("Note"));
-                        ui.add(
-                            editor::input(&mut self.description, 360.)
-                                .hint_text("Optional note, no secrets"),
-                        );
-                        if ui
-                            .add_enabled(self.description != saved, egui::Button::new("Save note"))
-                            .clicked()
-                        {
-                            let text = self.description.clone();
-                            let id = id.to_owned();
-                            job = Some(Box::new(move || Catalog::open()?.describe(&id, &text)));
-                        }
-                    });
-                }
-                ui.label(format!(
-                    "Firmware    {}    {}",
-                    metadata::value(&row["revision"]),
-                    metadata::value(&row["features"])
-                ));
-            }
-            ui.horizontal_wrapped(|ui| {
-                let mut key = defaults();
-                let id = row["id"].as_str().unwrap_or_default().to_owned();
-                if kind == Kind::Device
-                    && !id.is_empty()
-                    && ui.button("Related snapshots").clicked()
-                {
-                    self.related(id.clone());
-                }
-                if kind == Kind::Profile && ui.button("Edit / export").clicked() {
-                    self.profiles = Some(profiles::Picker::direct(ui.ctx(), Some(id.clone())));
-                }
-                if kind == Kind::Profile && ui.button("Configure new key").clicked() {
-                    self.draft = Some(form::Draft::from_profile(&id, &self.name));
-                }
-                if let Some(control) = row["control"].as_str() {
-                    if ui.button("Open").clicked() {
-                        opened = Some(PathBuf::from(control))
-                    }
-                } else {
-                    let title = if kind == Kind::Device {
-                        "Start"
-                    } else {
-                        "Start temporary copy"
-                    };
-                    if ui.button(title).clicked() {
-                        match kind {
-                            Kind::Device => key.device = Some(id.clone()),
-                            Kind::Snapshot => key.snapshot = Some(id.clone()),
-                            Kind::Profile => key.profile = Some(format!("@{id}").into()),
-                        }
-                        if kind != Kind::Device {
-                            key.target.name = Some(format!("trial-{}", &id[..8]));
-                        }
-                        job = Some(Box::new(move || start(&key)));
-                    }
-                }
-            });
-            if self.tab != 0 && kind == Kind::Device {
-                return None;
-            }
-            ui.separator();
-        }
-        ui.horizontal_wrapped(|ui| {
-            editor::column(ui, 52., egui::Label::new("Name"));
-            if ui
-                .add(editor::input(&mut self.name, 360.).hint_text("New name or target device"))
-                .changed()
-            {
-                self.confirm = false;
-            }
-            if let Some(row) = &entry
-                && let Some(s) = row["id"].as_str()
-            {
-                let id = s.to_owned();
-                let name = self.name.clone();
-                ui.add_enabled_ui(!name.is_empty(), |ui| {
-                    if kind == Kind::Snapshot && ui.button("Create and start").clicked() {
-                        job = Some(Box::new(move || {
-                            let saved =
-                                Catalog::open()?.duplicate(kind, &id, Kind::Device, &name)?;
-                            let mut key = defaults();
-                            key.device =
-                                Some(saved["id"].as_str().context("missing device ID")?.into());
-                            start(&key).context("Saved in Library. Retry Start there")
-                        }));
-                    } else if kind == Kind::Device
-                        && ui
-                            .button("Save snapshot")
-                            .on_hover_text("A running key will briefly disconnect")
-                            .clicked()
-                    {
-                        job = Some(Box::new(move || commands::snapshot(&id, &name)));
-                    } else if kind != Kind::Profile && ui.button("Create copy").clicked() {
-                        job = Some(Box::new(move || {
-                            Catalog::open()?.duplicate(kind, &id, Kind::Device, &name)
-                        }));
-                    } else if ui.button("Rename").clicked() {
-                        job = Some(Box::new(move || Catalog::open()?.rename(kind, &id, &name)));
-                    }
-                });
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            editor::column(ui, 52., egui::Label::new("File"));
-            if ui
-                .add(
-                    editor::input(&mut self.file, 360.)
-                        .hint_text("Private .rsk archive or profile .toml"),
-                )
-                .changed()
-            {
-                self.confirm = false;
-            }
-            if kind == Kind::Profile {
-                let profile = path(&self.file).or_else(|| {
-                    entry
-                        .as_ref()?
-                        .get("id")?
-                        .as_str()
-                        .map(|id| PathBuf::from(format!("@{id}")))
-                });
-                if ui
-                    .add_enabled(
-                        profile.is_some(),
-                        egui::Button::new(if self.file.is_empty() {
-                            "Validate selected"
-                        } else {
-                            "Validate file"
-                        }),
-                    )
-                    .clicked()
-                    && let Some(file) = profile
-                {
-                    job = Some(Box::new(move || {
-                        library::Operation::Profile {
-                            command: commands::Profiles::Validate { file },
-                        }
-                        .execute()
-                    }));
-                }
-            }
-            if ui
-                .add_enabled(
-                    !self.file.is_empty() && !self.name.is_empty(),
-                    egui::Button::new("Import"),
-                )
-                .clicked()
-            {
-                let file = PathBuf::from(&self.file);
-                let name = self.name.clone();
-                job = Some(Box::new(move || {
-                    if kind == Kind::Profile {
-                        library::Operation::Profile {
-                            command: commands::Profiles::Import { file, name },
-                        }
-                        .execute()
-                    } else {
-                        library::archive::import(&file, &name)
-                    }
-                }));
-            }
-        });
-        if let Some(row) = &entry
-            && let Some(s) = row["id"].as_str()
-        {
-            ui.add_space(12.);
-            let target =
-                self.data[0].as_array().into_iter().flatten().find(|r| {
-                    r["id"].is_string() && (r["id"] == self.name || r["name"] == self.name)
-                });
-            if kind == Kind::Snapshot {
-                ui.weak("Copies share the same USB identity. Use them one at a time.");
-                if let Some(t) = target {
-                    ui.label(format!(
-                        "Replace {} ({}) after saving a backup",
-                        self.name,
-                        t["id"].as_str().unwrap_or_default()
-                    ));
-                }
-            }
-            if kind != Kind::Profile && !self.file.is_empty() {
-                ui.weak(
-                    "Export includes private credentials. Keep this archive out of test reports.",
-                );
-            }
-            ui.checkbox(
-                &mut self.confirm,
-                "Confirm deletion, private export or replacement of a stopped key",
-            );
-            ui.add_enabled_ui(self.confirm, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    let id = s.to_owned();
-                    let file = PathBuf::from(&self.file);
-                    if kind == Kind::Snapshot
-                        && ui
-                            .add_enabled(
-                                target.is_some_and(|t| t["process"] != true),
-                                egui::Button::new("Restore to named device"),
-                            )
-                            .clicked()
-                        && let Some(target_id) = target.and_then(|t| t["id"].as_str())
-                    {
-                        let name = target_id.to_owned();
-                        job = Some(Box::new(move || Catalog::open()?.restore(&name, &id)));
-                    } else if kind != Kind::Profile
-                        && ui
-                            .add_enabled(
-                                !self.file.is_empty(),
-                                egui::Button::new("Export private copy"),
-                            )
-                            .clicked()
-                    {
-                        job = Some(Box::new(move || library::archive::export(kind, &id, &file)));
-                    } else if ui.button("Delete selected").clicked() {
-                        job = Some(Box::new(move || Catalog::open()?.remove_entry(kind, &id)));
-                    }
-                });
-            });
-        }
-        if !self.notice.is_empty() {
-            ui.label(&self.notice);
-        }
-        if self.job.is_none() {
-            if let Some(work) = job {
-                self.notice = "Working…".into();
-                self.job = Some(Job::spawn(ui.ctx(), work));
-            } else if self.next.is_none_or(|t| Instant::now() >= t) {
-                self.next = Some(Instant::now() + Duration::from_secs(3));
-                self.job = Some(Job::spawn(ui.ctx(), || {
-                    Ok(json!([
-                        commands::devices()?,
-                        commands::list(Kind::Snapshot)?,
-                        commands::list(Kind::Profile)?
-                    ]))
-                }));
-            }
+        let action = egui::ScrollArea::vertical()
+            .id_salt(("entries", self.tab, &self.source))
+            .auto_shrink([false, false])
+            .show(ui, |ui| self.entries(ui, prefs))
+            .inner;
+        if let Some(choice) = action {
+            ui.ctx().request_repaint();
+            return self.apply(ui.ctx(), choice).or(opened);
         }
         opened
     }
 }
+
+#[cfg(test)]
+#[path = "catalog_tests.rs"]
+mod tests;

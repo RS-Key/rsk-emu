@@ -270,6 +270,7 @@ pub struct Req {
 #[derive(Clone, Default)]
 pub struct Queued {
     hosts: Arc<AtomicU32>,
+    signals: Arc<std::sync::OnceLock<Arc<Signals>>>,
     /// The operator's power cycle, counted apart: a board has no such job at all
     /// — an unplug is not a request, it is the power going away, and what it does
     /// to an open modal is end it at once. So the panel yields to this one without
@@ -352,7 +353,25 @@ pub struct Jobs {
 impl Jobs {
     /// Queue `job`, to be answered on `reply`. `Err` once the device thread is
     /// gone, which is the only way a send fails.
-    pub fn send(&self, job: Job, reply: Sender<Option<Vec<u8>>>) -> Result<(), ()> {
+    pub fn send(&self, mut job: Job, reply: Sender<Option<Vec<u8>>>) -> Result<(), ()> {
+        if let Some(signals) = self.queued.signals.get() {
+            match &mut job {
+                Job::Apdu(data) => {
+                    if let Some(body) = signals.control(data) {
+                        let _input = rsk_secret::WipeGuard::new(data);
+                        let _ = reply.send(Some(body));
+                        return Ok(());
+                    }
+                }
+                Job::Secure(data) if signals.card().occupied() => {
+                    let _input = rsk_secret::WipeGuard::new(data);
+                    let _ = reply.send(Some(crate::pinpad::busy()));
+                    return Ok(());
+                }
+                Job::ResetCard | Job::Replug(_) | Job::BusReset => signals.card().revoke(),
+                _ => {}
+            }
+        }
         self.queued.claim(&job);
         // The refused send hands the job back, so the release is the same claim
         // undone rather than a second reading of what was counted.
@@ -650,6 +669,7 @@ async fn serve<PR: crate::pinpad::Pad + 'static>(
     {
         println!("!{}", crate::native_info::identity());
     }
+    let _ = jobs.queued.signals.set(signals.clone());
     eprintln!("emu: device ready — serial {}", hex(&serial_id));
 
     // Which channel the last CTAPHID_MSG came in on, as `firmware/src/worker.rs`
@@ -662,6 +682,12 @@ async fn serve<PR: crate::pinpad::Pad + 'static>(
 
     loop {
         let next = jobs.try_next();
+        if signals.card().reset_due() {
+            ccid.reset_card();
+        }
+        if signals.card().clear_tail() {
+            ccid.reset_chaining();
+        }
         // A queued reboot is taken after an answer or on an idle pass, never ahead of a
         // waiting request: a board's worker takes it after each transport request and on its
         // idle tick, and a request already waiting beats that tick.
@@ -714,6 +740,7 @@ async fn serve<PR: crate::pinpad::Pad + 'static>(
                     openpgp_mfr(cfg.yubico),
                 );
                 last_msg_cid = None;
+                signals.card().revoke();
                 eprintln!("emu: warm reboot — RAM state dropped, the reset window stays shut");
             }
         }
@@ -752,6 +779,7 @@ async fn serve<PR: crate::pinpad::Pad + 'static>(
                 signals::SCOPE_NONE
             }
         });
+        let mut delivered = false;
         let out = match req.job {
             Job::Cbor { cid, data } => {
                 #[cfg(feature = "security-trace")]
@@ -825,25 +853,54 @@ async fn serve<PR: crate::pinpad::Pad + 'static>(
                 ccid.scrub();
                 body
             }
-            Job::Secure(data) => {
-                let body = crate::pinpad::verify(&data, &mut ccid, presence, now_ms);
+            Job::Secure(mut data) => {
+                let data = rsk_secret::WipeGuard::new(&mut data);
+                // The device can accept a reservation while this job is queued.
+                let body = if signals.card().occupied() {
+                    crate::pinpad::busy()
+                } else {
+                    crate::pinpad::verify(&data, &mut ccid, presence, now_ms)
+                };
                 ccid.scrub();
                 Some(body)
             }
-            Job::Apdu(data) => {
-                let body = ccid.handle_apdu(&data, now_ms).to_vec();
-                ccid.scrub();
-                if cfg.trace {
-                    match body.as_slice() {
-                        [rest @ .., sw1, sw2] => eprintln!(
-                            "emu: apdu {} B -> sw={sw1:02x}{sw2:02x} ({} B)",
-                            data.len(),
-                            rest.len()
-                        ),
-                        _ => eprintln!("emu: apdu {} B -> no answer", data.len()),
+            Job::Apdu(mut data) => {
+                use rsk_device::async_apdu::{Action, Reply};
+                let len = data.len();
+                data.resize(rsk_usb::ccid::MAX_CCID_MSG.max(len), 0);
+                let mut data = rsk_secret::WipeGuard::new(&mut data);
+                let action = signals.card().route(&mut data, len, cfg.display);
+                match action {
+                    Action::Reply(r) => Some(signals.card().render(r)),
+                    Action::Prepare => {
+                        Some(signals.card().prepare(&data[..len], &mut *rng.borrow_mut()))
+                    }
+                    Action::Execute(n) => {
+                        let receipt = signals.card().receipt();
+                        let _ = req.reply.send(Some(receipt));
+                        delivered = true;
+                        let body = ccid.handle_apdu(&data[..n], now_ms);
+                        signals.card().finish(body);
+                        ccid.scrub();
+                        None
+                    }
+                    Action::Cancel => Some(signals.card().render(Reply::Cancelling)),
+                    Action::Blocking => {
+                        let body = ccid.handle_apdu(&data[..len], now_ms).to_vec();
+                        ccid.scrub();
+                        signals.card().select(ccid.async_target());
+                        if cfg.trace {
+                            match body.as_slice() {
+                                [rest @ .., sw1, sw2] => eprintln!(
+                                    "emu: apdu {len} B -> sw={sw1:02x}{sw2:02x} ({} B)",
+                                    rest.len()
+                                ),
+                                _ => eprintln!("emu: apdu {len} B -> no answer"),
+                            }
+                        }
+                        Some(body)
                     }
                 }
-                Some(body)
             }
             Job::OtpHid { slot, payload } => {
                 let mut p = [0u8; 64];
@@ -936,7 +993,9 @@ async fn serve<PR: crate::pinpad::Pad + 'static>(
         // the scope at the same point and for the same reason.
         signals.set_wait_scope(signals::SCOPE_NONE);
         // A disconnected client is not an error: it just stopped listening.
-        let _ = req.reply.send(out);
+        if !delivered {
+            let _ = req.reply.send(out);
+        }
         answered = true;
 
         // The worker's own sequencing, mirrored: a config write flips the dirty

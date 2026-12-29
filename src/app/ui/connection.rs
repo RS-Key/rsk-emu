@@ -7,6 +7,48 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+pub(super) const AUTO_EXPORT: &str = "Export only  ·  USB/IP client unavailable";
+
+pub(super) fn requires_export(key: &NewKey, doctor: &Value) -> bool {
+    key.usbredir.is_none() && !key.sudo_usbip && doctor["host"] == false
+}
+
+#[derive(Default)]
+pub(super) struct BuildProgress(Arc<AtomicBool>);
+
+impl BuildProgress {
+    pub fn reporter(&self, ctx: &egui::Context) -> impl Fn(bool) + use<> {
+        let building = self.0.clone();
+        let ctx = ctx.clone();
+        move |active| {
+            building.store(active, Ordering::Relaxed);
+            ctx.request_repaint();
+        }
+    }
+
+    pub fn message(&self) -> Option<&'static str> {
+        self.0
+            .load(Ordering::Relaxed)
+            .then_some("Building from bundled sources… This may take a few minutes.")
+    }
+}
+
+pub(super) fn prepare_key(key: &mut NewKey, building: impl Fn(bool)) -> Result<()> {
+    profile::apply_desktop_input(key)?;
+    let result = profile::prepare_desktop(key, &|| building(true));
+    building(false);
+    result
+}
+
+// Library launches have no draft, and the initial USB check may still be running.
+pub(super) fn start_key(mut key: NewKey) -> Result<Value> {
+    if !key.export_only && requires_export(&key, &host::doctor()) {
+        key.export_only = true;
+        key.wait_pcsc = false;
+    }
+    start(&key)
+}
+
 #[derive(Default)]
 pub(super) struct Connection {
     pub open: bool,

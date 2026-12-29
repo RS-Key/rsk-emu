@@ -140,6 +140,8 @@ impl Applet {
                 rsk_fido::consts::CTAP_AUTHENTICATE => "U2F Authenticate",
                 rsk_fido::consts::CTAP_VERSION => "U2F Version",
                 0x10 => cbor_operation(a.data.first().copied()),
+                0x11 if a.cla == 0x80 && a.p2 == 0 && a.p1 == 0 => "CTAP poll",
+                0x11 if a.cla == 0x80 && a.p2 == 0 && a.p1 == 0x11 => "CTAP cancel",
                 0x11 => "CTAP GetResponse",
                 0x12 => "CTAP Control",
                 _ => "APDU",
@@ -242,6 +244,13 @@ impl Selection {
             return Some(4);
         }
         let app = self.0.or(hid.then_some(Fido));
+        if !hid && async_apdu::reserved(body) {
+            if let Some(app) = app {
+                row["applet"] = json!(app.label());
+            }
+            row["operation"] = json!(controls::name(Operation::identify(body)));
+            return Some(4);
+        }
         if let Some(app) = app {
             row["applet"] = json!(app.label());
             row["operation"] = json!(app.operation(&a));

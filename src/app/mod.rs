@@ -7,9 +7,11 @@ mod bridge;
 mod cli_tests;
 mod control;
 mod engine;
+mod help;
 mod host;
 mod ipc;
 mod library;
+mod output;
 mod panel;
 pub(crate) mod profile;
 mod provision;
@@ -27,6 +29,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+const EVENT_PAGE_SIZE: usize = 32;
+
 #[derive(Parser)]
 #[command(
     name = "rsk-emu",
@@ -37,15 +41,18 @@ use std::time::{Duration, Instant};
 Usage: {usage}
 
 Device management
-  create   clone   rename   delete   export   import   profile\n  gui   attach   start   serve   list   status   connect   disconnect   restart   stop
-  bootsel   cycle   cancel-cycle   restore
+  start   serve   list   status   stop   gui   attach
+  connect   disconnect   restart   bootsel   cycle   cancel-cycle
+
+Library
+  create   clone   rename   delete   export   import   profile   snapshot   restore
 
 Input
-  claim   yield   take-control   resume   prompt   touch   deny   button   panel   wake   press   approve
-  select   enter-pin
+  prompt   touch   deny   button   panel   wake   press   approve   select   enter-pin
+  claim   yield   take-control   resume
 
 Configuration
-  build   cache   prepare   snapshot
+  build   cache   prepare
 
 Diagnostics
   doctor   capabilities   inspect   events   step   record   stop-recording
@@ -56,6 +63,8 @@ Diagnostics
 First session
   rsk-emu doctor                   Check local USB support
   rsk-emu start                    Attach a fresh temporary key
+  rsk-emu status                   Check USB and input readiness
+  rsk-emu prompt                   Inspect a pending request
   rsk-emu touch                    Confirm a pending request
   rsk-emu stop                     Stop the key
 
@@ -66,9 +75,16 @@ Saved devices
   rsk-emu snapshot create personal baseline
   rsk-emu start --snapshot baseline --name trial
 
+Output
+  rsk-emu status --json            Get the full machine-readable record
+  rsk-emu list | jq                Pipes and files keep the original output
+
 Use rsk-emu <command> --help for options or rsk-emu raw --help for protocol testing."
 )]
 struct Cli {
+    /// Print records as JSON in the terminal.
+    #[arg(long, global = true)]
+    json: bool,
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -80,12 +96,15 @@ enum Cmd {
     Gui(NewKey),
     /// Open an existing key in the desktop.
     Attach(Target),
-    /// Connect a background key and print its control address.
+    /// Start a background key. Use start NAME for a saved device.
     #[command(
         after_help = "Examples\n  rsk-emu start personal\n  rsk-emu start --snapshot registered --name trial\n  rsk-emu start --name demo --profile key.toml\n  rsk-emu start --backend picoem --export-only\n  rsk-emu start --usbredir key.sock"
     )]
     Start(NewKey),
-    /// Keep a key in the foreground.
+    /// Keep a key in the foreground. Stop it from a second terminal.
+    #[command(
+        after_help = "Example\n  rsk-emu serve --name demo --export-only\n  rsk-emu stop demo"
+    )]
     Serve(NewKey),
     #[cfg(target_os = "macos")]
     #[command(hide = true, name = "__mac-import")]
@@ -97,16 +116,19 @@ enum Cmd {
         /// Import and remove a temporary factory key. No saved state is used.
         #[arg(long, conflicts_with_all=["build","source","device","snapshot","supervised","control","name","profile","store","restore","board","features","revision","build_id","cache","image","auto","free_button","export_only","usbredir","record"])]
         usb: bool,
+        /// Check build tools and dependencies instead of device startup.
         #[arg(long)]
         build: bool,
-        #[arg(long)]
-        json: bool,
+        /// Check a local firmware checkout.
         #[arg(long, requires = "build")]
         source: Option<PathBuf>,
         #[command(flatten)]
         key: NewKey,
     },
     /// List, inspect or remove cached device builds.
+    #[command(
+        after_help = "Examples\n  rsk-emu cache list\n  rsk-emu cache info BUILD_ID\n  rsk-emu cache clean\n  rsk-emu cache clean BUILD_ID --apply"
+    )]
     Cache(CacheArgs),
     /// Build a trusted device variant, or report the stock build.
     #[command(
@@ -125,13 +147,16 @@ enum Cmd {
         #[command(flatten)]
         key: NewKey,
     },
-    /// snapshot create DEVICE NAME, list, show, rename, delete, or DEST --store PATH.
+    /// Save, inspect or manage snapshots.
+    #[command(
+        after_help = "Examples\n  rsk-emu snapshot list\n  rsk-emu snapshot create DEVICE NAME\n  rsk-emu snapshot show NAME\n  rsk-emu snapshot describe NAME TEXT\n  rsk-emu snapshot rename FROM TO\n  rsk-emu snapshot delete NAME --yes\n  rsk-emu snapshot DEST --store PATH"
+    )]
     Snapshot(library::SnapArgs),
-    /// Read a recording without opening a device.
+    /// Summarize a session directory, report.json or trace.zip.
     ShowReport { path: PathBuf },
     /// Print a saved event timeline.
     ShowTrace { path: PathBuf },
-    /// Generate device actions for a recording.
+    /// Generate source code for recorded actions. Output is always plain text.
     Codegen {
         path: PathBuf,
         #[arg(long, value_enum, default_value = "cli")]
@@ -139,7 +164,7 @@ enum Cmd {
     },
     /// Compare device observations from two recordings.
     Compare { original: PathBuf, repeat: PathBuf },
-    /// Check recorded prerequisites and restore a separate key.
+    /// Start a separate key with the recorded backend. Input is never replayed.
     Reproduce {
         path: PathBuf,
         /// Validate inputs and show the plan without starting a device.
@@ -163,7 +188,7 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum DeviceCmd {
-    /// Print device readiness, identifiers and interface paths.
+    /// Check connection, board and input state. Use --json for all identifiers.
     Status(Action),
     /// List the operations available on the current key.
     Capabilities(Action),
@@ -225,8 +250,10 @@ enum DeviceCmd {
 
 #[derive(Clone, Args, Default)]
 struct Target {
+    /// Select a key by name.
     #[arg(long, conflicts_with = "control")]
     name: Option<String>,
+    /// Use a private endpoint instead of a key name.
     #[arg(long)]
     control: Option<PathBuf>,
 }
@@ -255,8 +282,11 @@ enum CacheOp {
 }
 #[derive(Args)]
 struct CacheArgs {
+    /// List entries, inspect a build or preview cleanup.
     operation: CacheOp,
+    /// Limit the operation to one build ID. Required for info.
     id: Option<String>,
+    /// Use this build cache directory.
     #[arg(long)]
     cache: Option<PathBuf>,
     /// Actually remove unused entries. Clean defaults to a preview.
@@ -277,23 +307,28 @@ struct NewKey {
     target: Target,
     #[arg(long, value_enum, default_value = "native")]
     backend: Backend,
-    /// TOML device profile for a new key.
+    /// TOML file or saved profile @NAME.
     #[arg(long, conflicts_with_all=["restore","board"])]
     profile: Option<PathBuf>,
+    /// Read provisioning values from a private file.
     #[arg(long, requires = "profile")]
     secrets: Option<PathBuf>,
+    /// Keep state in this directory across runs.
     #[arg(long)]
     store: Option<PathBuf>,
+    /// Start with a copy of a snapshot directory.
     #[arg(long, conflicts_with = "board")]
     restore: Option<PathBuf>,
+    /// Choose a button or touchscreen board.
     #[arg(long, value_parser=["default","display"])]
     board: Option<String>,
+    /// Enable a comma-separated list of firmware features.
     #[arg(long)]
     features: Option<String>,
-    /// Select a tag, branch or commit. Only build can fetch it.
+    /// Tag, branch or commit. Only build can fetch.
     #[arg(long, conflicts_with = "image")]
     revision: Option<String>,
-    /// Select a previously prepared variant by its exact id.
+    /// Reuse a build by its exact ID.
     #[arg(long, conflicts_with = "image")]
     build_id: Option<String>,
     /// Private cache of custom device builds.
@@ -302,30 +337,34 @@ struct NewKey {
     /// Use local sources and the Cargo cache only.
     #[arg(long)]
     offline: bool,
+    /// Use a combined firmware ELF with Picoem.
     #[arg(long)]
     image: Option<PathBuf>,
     /// Auto-confirm user presence (manual by default).
     #[arg(long, conflicts_with = "free_button")]
     auto: bool,
-    /// Delay each automatic response. The key's own timeout still applies.
+    /// Delay automatic input in milliseconds.
     #[arg(long, requires = "auto", default_value = "0")]
     auto_touch_ms: u32,
+    /// Allow physical BOOT gestures on manual button keys.
     #[arg(long)]
     free_button: bool,
+    /// Wait for a local PC/SC reader before reporting readiness.
     #[arg(long)]
     wait_pcsc: bool,
+    /// Use non-interactive sudo for USB/IP on Linux.
     #[arg(long, conflicts_with_all=["export_only","usbredir"])]
     sudo_usbip: bool,
-    /// Export USB/IP on loopback without importing it on this host.
+    /// Export USB/IP locally without attaching.
     #[arg(long,conflicts_with_all=["usbredir","wait_pcsc"])]
     export_only: bool,
-    /// Serve a QEMU USB redirection socket instead of importing on this host.
+    /// Serve a QEMU USB redirection socket.
     #[arg(long, conflicts_with = "wait_pcsc")]
     usbredir: Option<PathBuf>,
-    /// Device startup limit in seconds (native 90, picoem 420).
+    /// Startup seconds (native 90, picoem 420).
     #[arg(long,value_parser=clap::value_parser!(u64).range(1..=3600))]
     timeout: Option<u64>,
-    /// Keep a device report in a new directory under PATH.
+    /// Start a new recording in this directory.
     #[arg(long)]
     record: Option<PathBuf>,
 }
@@ -404,13 +443,17 @@ fn id() -> Result<String> {
     Ok(format!("{:032x}", u128::from_le_bytes(random)))
 }
 fn directory() -> PathBuf {
+    scoped_directory(runtime_directory())
+}
+
+fn scoped_directory(base: PathBuf) -> PathBuf {
     if let Some(home) = std::env::var_os("RSK_EMU_HOME").filter(|h| !h.is_empty()) {
         use sha2::{Digest, Sha256};
         let path = std::path::absolute(&home).unwrap_or_else(|_| home.into());
         let hash = format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()));
-        return runtime_directory().join(&hash[..16]);
+        return base.join(&hash[..16]);
     }
-    runtime_directory()
+    base
 }
 fn runtime_directory() -> PathBuf {
     #[cfg(unix)]
@@ -445,6 +488,15 @@ fn named_path(name: &str) -> PathBuf {
     directory().join(format!("{}.sock", name.to_ascii_lowercase()))
 }
 
+#[derive(Debug)]
+struct KeyCount(usize);
+impl std::fmt::Display for KeyCount {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("expected one key, choose --name or --control")
+    }
+}
+impl std::error::Error for KeyCount {}
+
 impl Target {
     fn path(&self, creating: bool) -> Result<PathBuf> {
         if let Some(path) = &self.control {
@@ -452,10 +504,7 @@ impl Target {
         }
         if self.name.is_none() && !creating {
             let paths = endpoints()?;
-            ensure!(
-                paths.len() == 1,
-                "expected one key, choose --name or --control"
-            );
+            ensure!(paths.len() == 1, KeyCount(paths.len()));
             return Ok(paths[0].clone());
         }
         let mut name = self.name.as_deref().unwrap_or("default");
@@ -691,7 +740,10 @@ fn action(op: &str, mut a: Action) -> Result<Value> {
     }
     if op == "inspect" {
         let mut row = ipc::request(&path, json!({"action":"status"}))?;
-        let cursor = row["seq"].as_u64().unwrap_or_default().saturating_sub(32);
+        let cursor = row["seq"]
+            .as_u64()
+            .unwrap_or_default()
+            .saturating_sub(EVENT_PAGE_SIZE as u64);
         row["events"] = ipc::request(
             &path,
             json!({"action":"events","session":row["session"],"after":cursor}),
@@ -701,38 +753,48 @@ fn action(op: &str, mut a: Action) -> Result<Value> {
     }
     let result = ipc::request(&path, q)?;
     if op == "stop" {
-        let until = Instant::now() + Duration::from_secs(30);
-        while path.exists() {
-            ensure!(Instant::now() < until, "key did not stop");
-            std::thread::sleep(Duration::from_millis(25));
-        }
+        wait_for_stop(&path)?;
     }
     Ok(result)
+}
+
+fn wait_for_stop(path: &Path) -> Result<()> {
+    let until = Instant::now() + Duration::from_secs(30);
+    while path.try_exists()? {
+        ensure!(Instant::now() < until, "key did not stop");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    Ok(())
 }
 
 pub fn launch() -> Result<()> {
     if let Some(flag) = std::env::args().nth(1)
         && flag.starts_with('-')
-        && !matches!(flag.as_str(), "-h" | "--help" | "-V" | "--version")
+        && !matches!(
+            flag.as_str(),
+            "-h" | "--help" | "-V" | "--version" | "--json"
+        )
     {
         bail!("choose a command first. Use rsk-emu start --help or rsk-emu raw --help");
     }
-    let mut args = std::env::args_os().collect::<Vec<_>>();
+    let cli = help::parse();
+    ensure!(
+        cli.cmd.is_some() || !cli.json,
+        "choose a command with --json"
+    );
+    let output = output::Output::new(&cli);
+    output.progress();
+    dispatch(cli, &output).map_err(|error| output.error(error))
+}
+
+fn dispatch(cli: Cli, output: &output::Output) -> Result<()> {
     if matches!(
-        args.get(1).and_then(|s| s.to_str()),
-        Some("start" | "gui" | "attach")
-    ) && args
-        .get(2)
-        .is_some_and(|s| !s.to_string_lossy().starts_with('-'))
+        &cli.cmd,
+        None | Some(Cmd::Gui(_) | Cmd::Attach(_) | Cmd::Serve(_))
+    ) && let Err(error) = store::disposable::cleanup()
     {
-        let flag = if args[1] == "attach" {
-            "--name"
-        } else {
-            "--device"
-        };
-        args.insert(2, flag.into());
+        eprintln!("rsk-emu: could not clean up temporary keys: {error:#}");
     }
-    let cli = Cli::parse_from(args);
     let result = match cli.cmd {
         None => return ui::open(None, None),
         Some(Cmd::Gui(mut key)) => {
@@ -762,7 +824,6 @@ pub fn launch() -> Result<()> {
             usb,
             mut key,
             build,
-            json,
             source,
         }) => {
             if usb {
@@ -771,8 +832,8 @@ pub fn launch() -> Result<()> {
                     "choose one backend for the USB check"
                 );
                 let row = host::probe::check(&key, control::stop_flag()?.as_ref());
-                if json {
-                    println!("{row}");
+                if cli.json || output.human() {
+                    output.print(&row);
                 } else {
                     println!("USB client available: {}", row["host"]);
                     println!(
@@ -790,8 +851,8 @@ pub fn launch() -> Result<()> {
                 key.backend = Backend::Both
             }
             let (row, ok) = profile::doctor::check(&key, source.as_deref(), build);
-            if legacy || json {
-                println!("{row}")
+            if legacy || cli.json || output.human() {
+                output.print(&row)
             } else {
                 profile::doctor::show(&row)
             }
@@ -805,7 +866,7 @@ pub fn launch() -> Result<()> {
             let stopping = control::stop_flag()?;
             let (rows, ok) = profile::build(&key, source.as_deref(), &stopping)?;
             if !ok {
-                println!("{rows}");
+                output.print(&rows);
                 bail!("one or more device builds failed")
             }
             rows
@@ -813,7 +874,7 @@ pub fn launch() -> Result<()> {
         Some(Cmd::Snapshot(args)) => library::snapshots(args)?,
         Some(Cmd::Prepare { key, destination }) => control::prepare(key, &destination)?,
         Some(Cmd::Start(key)) => start(&key)?,
-        Some(Cmd::Serve(key)) => return control::serve(key),
+        Some(Cmd::Serve(key)) => return control::serve(key, output),
         #[cfg(target_os = "macos")]
         Some(Cmd::MacImport { port }) => return host::guard_import(port),
         Some(Cmd::Device(cmd)) => {
@@ -833,7 +894,7 @@ pub fn launch() -> Result<()> {
             path,
             target,
             timeout,
-        }) => report::follow(&path, &target.path(false)?, timeout)?,
+        }) => report::follow(&path, &target.path(false)?, timeout, output)?,
     };
     if result["shared_identity"] == true {
         eprintln!(
@@ -845,6 +906,6 @@ pub fn launch() -> Result<()> {
             "Private device archive contains credentials. Do not attach it to a test report."
         );
     }
-    println!("{result}");
+    output.print(&result);
     Ok(())
 }

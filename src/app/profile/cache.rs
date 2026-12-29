@@ -286,7 +286,7 @@ pub(super) fn find(
     board: &str,
     features: &[String],
     requested: Option<&str>,
-) -> Result<Artifact> {
+) -> Result<Option<Artifact>> {
     let root = cache_dir(args)?;
     let mut found = vec![];
     let latest = requested.map(|s| source_reference(args, s)).transpose()?;
@@ -311,16 +311,11 @@ pub(super) fn find(
         }
         found.push(entry);
     }
-    ensure!(
-        !found.is_empty(),
-        "offline build not found, use rsk-emu build --backend {} with the same profile or --build-id",
-        args.backend.name()
-    );
-    ensure!(
-        found.len() == 1,
-        "multiple builds, use rsk-emu cache list and select --build-id"
-    );
-    checked(&found.remove(0))
+    match found.as_slice() {
+        [] => Ok(None),
+        [entry] => checked(entry).map(Some),
+        _ => bail!("multiple builds, use rsk-emu cache list and select --build-id"),
+    }
 }
 fn build_lock(dir: &Path, id: &str) -> Result<File> {
     Ok(File::options()

@@ -38,6 +38,13 @@ enum Pane {
     Input,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Storage {
+    Temporary,
+    Library,
+    Directory,
+}
+
 pub(super) struct Draft {
     pub(super) pico: Option<bool>,
     pane: Pane,
@@ -55,13 +62,16 @@ pub(super) struct Draft {
     revision: String,
     features: String,
     build_id: String,
-    persistent: bool,
+    pub(super) persistent: bool,
+    auto_export: bool,
     advanced: bool,
     details: Value,
     preview: Option<editor::Preview>,
+    board_preview: board::Preview,
     editor: Option<editor::Editor>,
     error: String,
     activity: &'static str,
+    building: connection::BuildProgress,
     task: Option<Job<Completion>>,
 }
 impl Default for Draft {
@@ -70,7 +80,8 @@ impl Default for Draft {
     }
 }
 impl From<NewKey> for Draft {
-    fn from(k: NewKey) -> Self {
+    fn from(mut k: NewKey) -> Self {
+        k.free_button = true;
         Self {
             created: None,
             pico: None,
@@ -84,6 +95,7 @@ impl From<NewKey> for Draft {
             record: text(&k.record),
             secrets: text(&k.secrets),
             persistent: false,
+            auto_export: false,
             advanced: k.revision.is_some()
                 || k.features.is_some()
                 || k.build_id.is_some()
@@ -95,9 +107,11 @@ impl From<NewKey> for Draft {
             source: String::new(),
             details: Value::Null,
             preview: None,
+            board_preview: board::Preview::default(),
             editor: None,
             error: String::new(),
             activity: "",
+            building: Default::default(),
             task: None,
         }
     }
@@ -158,7 +172,6 @@ impl Draft {
     pub(super) fn from_profile(id: &str, name: &str) -> Self {
         Self {
             profile: format!("@{id}"),
-            persistent: true,
             name: name.into(),
             ..Self::default()
         }
@@ -276,6 +289,7 @@ impl Draft {
         if k.auto || self.display() {
             k.free_button = false;
         }
+        k.export_only |= self.auto_export;
         if k.export_only || k.usbredir.is_some() || self.preview.as_ref().is_some_and(|p| !p.card) {
             k.wait_pcsc = false;
         }
@@ -312,12 +326,16 @@ impl Draft {
         }
         ui.add_space(8.);
     }
-    fn state(&mut self, ui: &mut Ui) {
-        if self.key.target.control.is_none() && self.store.is_empty() {
-            let a = band(ui, 46.);
-            switch(ui, a, "Keep in library", &mut self.persistent);
-            line(ui, a);
+    fn storage(&self) -> Storage {
+        if !self.store.is_empty() {
+            Storage::Directory
+        } else if self.persistent && self.key.target.control.is_none() {
+            Storage::Library
+        } else {
+            Storage::Temporary
         }
+    }
+    fn state(&mut self, ui: &mut Ui) {
         let r = band(ui, 46.);
         label(ui, r, "Restore snapshot", body(), INK);
         if link(ui, cell(r, r.width() - 225., 108.), "Snapshots") {
@@ -327,8 +345,20 @@ impl Draft {
             self.browse = Some(library::Kind::Device);
         }
         self.file(ui, File::Restore, "Restore", "Optional snapshot directory");
-        self.file(ui, File::Store, "Store", "Leave empty for a temporary key");
-        self.file(ui, File::Record, "Record", "Optional recording directory");
+        self.file(
+            ui,
+            File::Store,
+            "Store",
+            "Optional directory outside the library",
+        );
+        if self.key.record.is_some() {
+            self.file(
+                ui,
+                File::Record,
+                "Record from startup",
+                "Clear to start without recording",
+            );
+        }
         self.file(ui, File::Secrets, "Secrets", "Optional secrets file");
         let fw = band(ui, 48.);
         line(ui, fw);
@@ -395,9 +425,16 @@ impl Draft {
                 SUB,
             );
         } else {
-            toggle_row(ui, x, &mut self.key.export_only, "Export only (USB/IP)");
+            let mut export = self.auto_export || self.key.export_only;
+            ui.add_enabled_ui(!self.auto_export, |ui| {
+                toggle_row(ui, x, &mut export, "Export only (USB/IP)");
+            });
+            if !self.auto_export {
+                self.key.export_only = export;
+            }
         }
         if self.key.usbredir.is_none()
+            && !self.auto_export
             && !self.key.export_only
             && self.preview.as_ref().is_none_or(|p| p.card)
         {
@@ -494,6 +531,7 @@ impl Draft {
                         self.submit(
                             "Checking prerequisites…",
                             Job::spawn(ui.ctx(), move || {
+                                profile::apply_desktop_input(&mut k)?;
                                 Ok(Completion::Checked(
                                     profile::doctor::check(&k, src.as_deref(), true).0,
                                 ))
@@ -504,6 +542,7 @@ impl Draft {
                         self.submit(
                             "Building from source…",
                             Job::spawn(ui.ctx(), move || {
+                                profile::apply_desktop_input(&mut k)?;
                                 Ok(Completion::Built(
                                     profile::build(&k, src.as_deref(), &Default::default())?.0,
                                 ))
@@ -577,6 +616,7 @@ impl Draft {
                 }
             }
         }
+        self.auto_export = connection::requires_export(&self.key, doctor);
         let busy = self.busy();
         let size = vec2((r.width() - 40.).min(950.), (r.height() - 26.).min(676.));
         let center = egui::pos2(
@@ -612,10 +652,11 @@ impl Draft {
         let width = (area.width() * 0.42).min(area.width() - 518.);
         let picture = cell(area, 0., width);
         if self.preview.is_some() || self.profile.is_empty() && self.restore.is_empty() {
-            board::preview(
-                &page,
+            let display = self.display();
+            self.board_preview.form(
+                &mut page,
                 picture,
-                self.display(),
+                display,
                 self.pico.unwrap_or(pico),
                 backend(&json!({"backend":self.key.backend.name()})),
             );
@@ -673,25 +714,21 @@ impl Draft {
             );
             Ok(k)
         });
-        let mut error = plan
+        let error = plan
             .as_ref()
             .err()
             .map(|e| e.to_string())
             .unwrap_or_else(|| self.error.clone());
-        if error.is_empty()
-            && doctor["host"] == false
-            && !self.key.export_only
-            && self.key.usbredir.is_none()
-        {
-            error = doctor["diagnosis"]
-                .as_str()
-                .unwrap_or("USB client unavailable")
-                .into();
-        }
         line(ui, area);
         let bar = inset(footer(r, foot), 20.);
-        let save = self.persistent && self.store.is_empty();
-        let width = if save { 316. } else { 188. };
+        let storage = self.storage();
+        let save = storage == Storage::Library;
+        let (launch_label, launch_width) = match storage {
+            Storage::Library => ("Create and start", 152.),
+            Storage::Temporary => ("Start temporary key", 178.),
+            Storage::Directory => ("Start key", 108.),
+        };
+        let width = launch_width + if save { 164. } else { 80. };
         let actions = tail(row(bar, (foot - 35.) / 2., 35.), width);
         let cancel = control(
             &mut page,
@@ -709,12 +746,8 @@ impl Draft {
             save && button(&mut start_ui, cell(actions, 80., 76.), "Create", Icon::None).clicked();
         let launch = control(
             &mut start_ui,
-            tail(actions, if save { 152. } else { 108. }),
-            if save {
-                "Create and start"
-            } else {
-                "Start key"
-            },
+            tail(actions, launch_width),
+            launch_label,
             Icon::Add,
             PRIMARY,
         )
@@ -722,23 +755,33 @@ impl Draft {
         if (create || launch)
             && let Ok(k) = plan
         {
+            let building = self.building.reporter(ui.ctx());
             self.submit(
                 if create {
                     "Creating key…"
                 } else {
                     "Starting key…"
                 },
-                Job::spawn(ui.ctx(), move || finish(k, save, launch)),
+                Job::spawn(ui.ctx(), move || finish(k, save, launch, building)),
             );
         }
         let summary = cell(bar, 0., bar.width() - width - 12.);
         if self.task.is_some() {
-            label(ui, summary, self.activity, body(), SUB);
+            let status = self.building.message().unwrap_or(self.activity);
+            label(ui, summary, status, body(), SUB);
         } else if !error.is_empty() {
             icon(ui, summary.left_center() + vec2(8., 0.), Icon::Alert, AMBER);
             label(ui, rest(summary, 24.), &error, small(), AMBER);
             ui.interact(summary, ui.id().with("launch-status"), egui::Sense::hover())
                 .on_hover_text(&error);
+        } else if self.auto_export {
+            badge(ui, summary, BLUE, connection::AUTO_EXPORT);
+            ui.interact(summary, ui.id().with("auto-export"), egui::Sense::hover())
+                .on_hover_text(
+                    doctor["diagnosis"]
+                        .as_str()
+                        .unwrap_or("Check USB/IP in Settings."),
+                );
         } else {
             let board = if self.display() {
                 "Touchscreen"
@@ -771,7 +814,13 @@ impl Draft {
         cancel || close
     }
 }
-fn finish(mut key: NewKey, save: bool, launch: bool) -> Result<Completion> {
+fn finish(
+    mut key: NewKey,
+    save: bool,
+    launch: bool,
+    building: impl Fn(bool),
+) -> Result<Completion> {
+    connection::prepare_key(&mut key, building)?;
     if save {
         let name = key.target.name.take().context("missing device name")?;
         let saved = library::create(&name, key.clone())?;
@@ -796,7 +845,7 @@ fn finish(mut key: NewKey, save: bool, launch: bool) -> Result<Completion> {
             ..defaults()
         };
     }
-    let started = start(&key).with_context(|| {
+    let started = connection::start_key(key).with_context(|| {
         if save {
             "Saved in Library. Retry Start there"
         } else {

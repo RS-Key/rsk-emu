@@ -34,6 +34,10 @@ impl<P: rsk_ui::scene::FrameTarget, T: rsk_display::TouchPad, H: rsk_display::Ho
     }
 }
 
+pub fn busy() -> Vec<u8> {
+    vec![SECURE_STATUS_FAILED, rsk_usb::ccid::CMD_SLOT_BUSY]
+}
+
 pub fn verify<PR: Pad, S: rsk_fs::Storage, R: rsk_sdk::Rng + 'static, V: rsk_vendor::Platform>(
     data: &[u8],
     card: &mut rsk_device::CcidApplets<'_, S, R, V>,

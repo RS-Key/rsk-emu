@@ -6,7 +6,7 @@ use std::io::Write;
 
 mod review;
 
-const CREDENTIALS: [(&str, &str, &str); 9] = [
+pub(super) const CREDENTIALS: [(&str, &str, &str); 9] = [
     ("device", "pin", "Screen PIN"),
     ("fido", "pin", "FIDO Client PIN"),
     ("piv", "pin", "PIV PIN"),
@@ -18,7 +18,7 @@ const CREDENTIALS: [(&str, &str, &str); 9] = [
     ("otp", "slot2", "HOTP 2 · 40 hex digits"),
 ];
 
-fn app_label(app: &str) -> String {
+pub(super) fn app_label(app: &str) -> String {
     if app == "openpgp" {
         "OpenPGP".into()
     } else {
@@ -26,11 +26,39 @@ fn app_label(app: &str) -> String {
     }
 }
 
+pub(super) struct Setup {
+    pub board: String,
+    pub interfaces: Vec<String>,
+    pub functions: Vec<&'static str>,
+}
+
 pub(super) struct Preview {
     pub display: bool,
     pub card: bool,
     pub label: String,
     pub summary: String,
+}
+
+impl Setup {
+    pub fn preview(&self) -> Preview {
+        let board = self.board.as_str();
+        let interfaces = self.interfaces.join(", ");
+        let functions = if self.functions.is_empty() {
+            "factory".into()
+        } else {
+            self.functions.join(", ")
+        };
+        Preview {
+            display: board != "default",
+            card: self.interfaces.iter().any(|v| v == "ccid"),
+            label: format!(
+                "{} · {}",
+                hardware::board_name(board),
+                self.interfaces.join(" / ").to_ascii_uppercase()
+            ),
+            summary: format!("{board} · USB {interfaces} · Setup {functions}"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -110,7 +138,7 @@ impl Editor {
         self.destination = destination;
         self.save()
     }
-    pub fn preview(&self) -> Preview {
+    pub fn setup(&self) -> Setup {
         let board = self.data["build"]["board"].as_str().unwrap_or("default");
         let apps = [
             "device",
@@ -127,33 +155,28 @@ impl Editor {
         .collect::<Vec<_>>();
         let channels = self.data["usb"]["interfaces"].as_array();
         let interfaces = channels.map_or_else(
-            || "fido, ccid, otp".into(),
+            || {
+                hardware::INTERFACES
+                    .iter()
+                    .map(|(key, _)| (*key).into())
+                    .collect()
+            },
             |items| {
                 items
                     .iter()
                     .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                    .map(str::to_owned)
+                    .collect()
             },
         );
-        let functions = if apps.is_empty() {
-            "factory".into()
-        } else {
-            apps.join(", ")
-        };
-        Preview {
-            display: board != "default",
-            card: channels.is_none_or(|a| a.iter().any(|v| v == "ccid")),
-            label: format!(
-                "{} · {}",
-                hardware::BOARDS
-                    .iter()
-                    .find(|(_, id)| *id == board)
-                    .map_or(board, |(name, _)| name),
-                interfaces.replace(", ", " / ").to_ascii_uppercase()
-            ),
-            summary: format!("{board} · USB {interfaces} · Setup {functions}"),
+        Setup {
+            board: board.into(),
+            interfaces,
+            functions: apps,
         }
+    }
+    pub fn preview(&self) -> Preview {
+        self.setup().preview()
     }
     fn save(&self) -> Result<()> {
         let dest = std::path::absolute(&self.destination)?;

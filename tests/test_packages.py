@@ -298,6 +298,50 @@ def test_application_notes_can_ship_independently(tmp_path, monkeypatch):
         release.notes("1.2.3")
 
 
+@pytest.mark.parametrize("runner", ["Linux", "macOS", "Windows"])
+def test_both_release_links_use_the_same_toolchain(tmp_path, runner):
+    import os
+
+    if os.name == "nt":
+        pytest.skip("the workflow uses Bash on a Linux runner")
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / ".github/workflows/release-packages.yml").read_text()
+    step = workflow.split("- name: Build and verify a second clean link", 1)[1]
+    block = step.split("run: |", 1)[1].split("python packaging/release.py", 1)[0]
+    (tmp_path / "packaging").symlink_to(root / "packaging", target_is_directory=True)
+    env = dict(os.environ, RUNNER_OS=runner, RUSTUP_TOOLCHAIN="1.99.1",
+               RSK_RELEASE_VERSION=VERSION, GITHUB_SHA=REVISION)
+    tools = r"""
+        rustup() { :; }
+        rustc() { echo aarch64-unknown-linux-gnu; }
+        git() { echo 1700000000; }
+        python() { :; }
+        cargo() {
+          if [[ $1 == emu ]]; then
+            echo "system $*"
+            mkdir -p target/rsk-emu/host
+          fi
+        }
+        docker() {
+          if [[ $1 == build ]]; then
+            grep -q '^FROM rust:1\.99\.1-slim-bookworm@sha256:' || return 1
+            echo bookworm
+          else
+            echo "$*"
+            mkdir -p target/rsk-emu/host
+          fi
+        }
+    """
+    lines = subprocess.check_output(["bash", "-eu", "-c", tools + block],
+                                    env=env, cwd=tmp_path, text=True).splitlines()
+    assert len(lines) == 2 and lines[0] == lines[1]
+    if runner == "Linux":
+        assert lines[0].endswith("bookworm cargo emu host")
+        assert "--network none" in lines[0]
+    else:
+        assert lines[0] == "system emu host"
+
+
 def test_every_producer_pins_its_inventory_separately(tmp_path):
     import hashlib
     import os

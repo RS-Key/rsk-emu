@@ -2,6 +2,7 @@
 // Copyright (C) 2026 RS-Key contributors
 
 use super::*;
+use std::sync::OnceLock;
 
 pub(in crate::app) fn restrict(path: &Path) -> Result<()> {
     let win = std::env::var_os("SystemRoot").context("missing Windows directory")?;
@@ -19,8 +20,16 @@ pub(in crate::app) fn restrict(path: &Path) -> Result<()> {
 }
 
 pub(in crate::app) fn library(path: &Path) -> Result<()> {
-    use std::sync::OnceLock;
     static CHECKED: OnceLock<PathBuf> = OnceLock::new();
+    private_directory(path, &CHECKED)
+}
+
+pub(super) fn scratch(path: &Path) -> Result<()> {
+    static CHECKED: OnceLock<PathBuf> = OnceLock::new();
+    private_directory(path, &CHECKED)
+}
+
+fn private_directory(path: &Path, checked: &OnceLock<PathBuf>) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -31,7 +40,7 @@ pub(in crate::app) fn library(path: &Path) -> Result<()> {
                 path.symlink_metadata()?.is_dir(),
                 "expected a private library"
             );
-            if CHECKED.get().is_some_and(|p| p == path) {
+            if checked.get().is_some_and(|p| p == path) {
                 return Ok(());
             }
             // Do not change permissions on a directory supplied by the user.
@@ -70,6 +79,6 @@ pub(in crate::app) fn library(path: &Path) -> Result<()> {
         }
         Err(e) => return Err(e.into()),
     }
-    let _ = CHECKED.set(path.to_owned());
+    let _ = checked.set(path.to_owned());
     Ok(())
 }

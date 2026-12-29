@@ -206,3 +206,16 @@ fn template_preview_and_export_use_the_same_profile_as_the_key() {
         assert_eq!(Editor::load(Some(&dest)).unwrap().data, original);
     }
 }
+
+#[test]
+fn profile_board_names_describe_the_hardware_without_changing_profile_ids() {
+    let mut editor = Editor::load(None).unwrap();
+    for (id, name) in [
+        ("default", "RP2350 Button only"),
+        (profile::DISPLAY, "Touch"),
+        (profile::DISPLAY_V2, "Touch V2"),
+    ] {
+        editor.data["build"] = json!({"board":id});
+        assert_eq!(editor.preview().label.split(" · ").next(), Some(name));
+    }
+}

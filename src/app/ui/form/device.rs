@@ -4,6 +4,36 @@
 use super::*;
 
 impl Draft {
+    fn storage_choice(&mut self, ui: &mut Ui) {
+        let line = band(ui, 30.);
+        if self.store.is_empty() && self.key.target.control.is_none() {
+            temporary_switch(ui, line, &mut self.persistent);
+        } else if self.store.is_empty() {
+            label(ui, line, "Temporary key", body(), INK);
+        } else {
+            label(ui, line, "Directory store", body(), INK);
+            if link(ui, tail(line, 108.), "Change folder") {
+                self.pane = Pane::State;
+            }
+        }
+        let (glyph, color, hint) = match self.storage() {
+            Storage::Temporary => (Icon::Clock, AMBER, TEMPORARY_HINT),
+            Storage::Library => (
+                Icon::Folder,
+                SUB,
+                "The library keeps this key and its credentials.",
+            ),
+            Storage::Directory => (
+                Icon::Folder,
+                SUB,
+                "The selected folder keeps this key and its credentials.",
+            ),
+        };
+        let info = band(ui, 20.);
+        icon(ui, info.left_center() + vec2(8., 0.), glyph, color);
+        label(ui, rest(info, 22.), hint, small(), color);
+    }
+
     pub(super) fn device(&mut self, ui: &mut Ui, default_pico: bool) {
         let small_window = ui.ctx().screen_rect().height() < 790.;
         let key = band(ui, if small_window { 22. } else { 26. });
@@ -14,7 +44,9 @@ impl Draft {
         } else if input(ui, r, &mut self.name, "e.g. passkey-lab").changed() {
             self.error.clear();
         }
-        ui.add_space(8.);
+        ui.add_space(6.);
+        self.storage_choice(ui);
+        ui.add_space(6.);
         let profile = band(ui, 30.);
         label(ui, profile, "Device profile", small(), INK);
         let browse = tail(profile, 142.);
@@ -93,13 +125,13 @@ impl Draft {
         if !self.profile.is_empty() {
             ui.weak("Use a new name to apply an updated profile. Saved keys keep their state.");
         }
-        let board = band(ui, if small_window { 24. } else { 37. });
+        let board = band(ui, if small_window { 24. } else { 28. });
         label(ui, board, "Board", body(), INK);
         let fixed = !self.profile.is_empty() || !self.restore.is_empty();
         let unknown = fixed && self.preview.is_none();
         let lcd = self.display();
         let selected = self.pico.unwrap_or(default_pico);
-        let cards = band(ui, if small_window { 84. } else { 134. });
+        let cards = band(ui, if small_window { 84. } else { 116. });
         let w = (cards.width() - 16.) / 3.;
         for (i, (kind, name, hint)) in board::CHOICES.into_iter().enumerate() {
             let display = kind == board::Kind::Display;
@@ -167,13 +199,13 @@ impl Draft {
                     SUB,
                 );
             } else {
-                board::miniature(ui, inset(row(a, 10., 68.), 22.), display, pico, None);
-                for (text, y, color) in [(name, 94., INK), (hint, 116., SUB)] {
+                board::miniature(ui, inset(row(a, 8., 58.), 22.), display, pico, None);
+                for (text, y, size, color) in [(name, 80., 13., INK), (hint, 100., 12., SUB)] {
                     ui.painter().text(
                         a.center_top() + vec2(0., y),
                         egui::Align2::CENTER_CENTER,
                         text,
-                        egui::FontId::proportional(if y < 100. { 13. } else { 12. }),
+                        egui::FontId::proportional(size),
                         tone(ui, color),
                     );
                 }
@@ -210,16 +242,14 @@ impl Draft {
         if old != self.key.backend {
             self.reset_build();
         }
-        let hint = band(ui, 32.);
-        label(
+        right(
             ui,
-            hint,
+            title,
             if self.key.backend == Backend::Native {
                 "Run the applets on the host."
             } else {
                 "Run the firmware on an emulated RP2350."
             },
-            small(),
             SUB,
         );
     }

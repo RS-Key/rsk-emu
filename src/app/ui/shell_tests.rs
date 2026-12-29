@@ -29,7 +29,7 @@ fn review_is_passive_and_live_requires_a_new_observation() {
     let path = PathBuf::from("second");
     let d = desk.devices.get_mut(&path).unwrap();
     assert!(d.can("touch"));
-    d.board.rotating = true;
+    d.board.rotate();
     assert!(!d.can("touch") && !d.can("button") && !d.can("deny"));
     d.contact = Some(session::Contact::new().0);
     desk.switch_view(View::Timeline);
@@ -53,7 +53,7 @@ fn review_is_passive_and_live_requires_a_new_observation() {
     );
     for device in desk.devices.values() {
         assert!(!device.busy());
-        assert!(device.contact.is_none() && !device.board.rotating);
+        assert!(device.contact.is_none() && !device.board.rotating());
         assert_eq!(device.inspector.cursor(), 1);
     }
     desk.switch_view(View::Focus);
@@ -64,18 +64,43 @@ fn review_is_passive_and_live_requires_a_new_observation() {
 }
 
 #[test]
+fn timeline_waits_for_record_even_when_workbench_has_events() {
+    let mut desk = waiting();
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    desk.switch_view(View::Timeline);
+    let idle = focus_frame(&mut desk, &ctx, vec![]);
+    for name in [
+        "Not recording",
+        "Start recording",
+        "Open recording",
+        "Return to live",
+    ] {
+        assert!(
+            idle.iter().any(|label| label == name),
+            "missing {name} in {idle:?}"
+        );
+    }
+    for name in ["Play", "Event details", "Follow live", "Stop recording"] {
+        assert!(!idle.iter().any(|label| label == name), "{name}");
+    }
+    desk.switch_view(View::Workbench);
+    assert_eq!(desk.devices[&PathBuf::from("second")].inspector.cursor(), 1);
+}
+
+#[test]
 fn normal_launch_leaves_the_new_key_dialog_closed() {
     let mut desk = Desktop::new(None, None);
     desk.update_saved(json!([]));
     assert_eq!(desk.prefs.view, View::Focus);
     assert!(matches!(desk.page, Page::Focus));
     desk.switch_view(View::Workbench);
-    assert!(matches!(desk.page, Page::Focus));
+    assert!(matches!(desk.page, Page::Workbench));
     desk.switch_view(View::Focus);
     assert!(matches!(desk.page, Page::Focus));
     desk.switch_view(View::Timeline);
     assert!(desk.opening.is_none());
-    assert!(matches!(desk.page, Page::Focus));
+    assert!(matches!(desk.page, Page::Report));
     assert!(desk.devices.is_empty());
 
     assert!(matches!(
@@ -148,38 +173,34 @@ fn empty_focus_offers_creation_without_library_or_recording_links() {
 }
 
 #[test]
-fn empty_focus_footer_offers_only_saved_keys() {
+fn footer_opens_recordings_with_or_without_saved_keys() {
     let ctx = egui::Context::default();
     configure(&ctx);
     let mut desk = Desktop::default();
     desk.update_saved(json!([]));
-    assert!(
-        !click_count(&mut desk, &ctx),
-        "0 connected opened a menu without keys"
-    );
+    assert!(click_count(&mut desk, &ctx));
+    focus_frame(&mut desk, &ctx, vec![]);
+    let menu = focus_frame(&mut desk, &ctx, vec![]);
+    assert!(menu.iter().any(|s| s.starts_with("Open recording")));
+    assert!(menu.iter().any(|s| s == "Library"));
     desk.update_saved(json!([{"id":"0123456789abcdef0123456789abcdef","name":"Saved"}]));
     let saved = focus_frame(&mut desk, &ctx, vec![]);
     assert!(saved.iter().any(|s| s == "Key library"));
     assert!(!saved.iter().any(|s| s == "Open recording"));
-    assert!(click_count(&mut desk, &ctx), "saved key is unreachable");
     focus_frame(&mut desk, &ctx, vec![]);
     let menu = focus_frame(&mut desk, &ctx, vec![]);
     assert!(menu.iter().any(|s| s == "Saved"));
-    assert!(
-        !menu
-            .iter()
-            .any(|s| s == "Library" || s.starts_with("Open recording"))
-    );
+    assert!(menu.iter().any(|s| s.starts_with("Open recording")));
 
     desk.update_saved(json!([]));
     focus_frame(&mut desk, &ctx, vec![]);
     let empty = focus_frame(&mut desk, &ctx, vec![]);
     assert!(!empty.iter().any(|s| s == "Saved" || s == "Key library"));
-    assert!(!egui::Popup::is_any_open(&ctx));
+    assert!(empty.iter().any(|s| s.starts_with("Open recording")));
 }
 
 #[test]
-fn recording_actions_follow_the_running_key_even_without_usb() {
+fn recording_actions_stay_available_after_the_last_key_stops() {
     let ctx = egui::Context::default();
     configure(&ctx);
     let mut desk = Desktop::default();
@@ -198,20 +219,14 @@ fn recording_actions_follow_the_running_key_even_without_usb() {
     desk.sync_running();
     let menu = focus_frame(&mut desk, &ctx, vec![]);
     assert!(menu.iter().any(|s| s == "Saved"));
-    assert!(
-        !menu
-            .iter()
-            .any(|s| s == "Trial" || s.starts_with("Open recording"))
-    );
+    assert!(!menu.iter().any(|s| s == "Trial"));
+    assert!(menu.iter().any(|s| s.starts_with("Open recording")));
     desk.page = Page::Library;
     desk.report = Some(Default::default());
     let sidebar = focus_frame(&mut desk, &ctx, vec![]);
     assert!(sidebar.iter().any(|s| s == "Virtual keys"));
-    assert!(
-        !sidebar
-            .iter()
-            .any(|s| s == "Recordings" || s == "Recorded session")
-    );
+    assert!(sidebar.iter().any(|s| s == "Recordings"));
+    assert!(sidebar.iter().any(|s| s == "Recorded session"));
 }
 
 #[test]
@@ -242,16 +257,22 @@ fn discovery_opens_live_keys_in_focus_and_follows_the_last_one_out() {
     desk.devices.get_mut(&a).unwrap().status["process"] = json!(false);
     desk.sync_running();
     assert!(desk.last.is_none());
-    assert!(matches!(desk.page, Page::Focus));
+    assert!(matches!(desk.page, Page::Workbench));
     desk.switch_view(View::Timeline);
-    assert!(matches!(desk.page, Page::Focus));
+    assert!(matches!(desk.page, Page::Report));
     assert!(desk.opening.is_none());
 }
 
 #[test]
 fn discovery_preserves_deliberate_navigation() {
     let mut desk = waiting();
-    for page in [Page::Library, Page::New, Page::Report] {
+    desk.report = Some(Default::default());
+    for page in [
+        Page::Library,
+        Page::Recordings(Default::default()),
+        Page::New,
+        Page::Report,
+    ] {
         desk.page = page;
         desk.sync_running();
         assert!(!matches!(desk.page, Page::Key(_) | Page::Focus));
@@ -329,6 +350,28 @@ fn navigation_and_owner_status_render_in_both_themes_at_supported_scales() {
                         assert!(labels.contains(&name), "{name} at {size:?} {scale}×");
                     }
                     assert_eq!(labels.contains(&"Press BOOT"), view != View::Timeline);
+                    assert_eq!(labels.contains(&"Space"), view != View::Timeline);
+                    if view != View::Timeline {
+                        let span = |name| {
+                            frame
+                                .shapes
+                                .iter()
+                                .find_map(|s| match &s.shape {
+                                    egui::Shape::Text(t) if t.galley.text() == name => {
+                                        Some(Rect::from_min_size(t.pos, t.galley.size()))
+                                    }
+                                    _ => None,
+                                })
+                                .unwrap()
+                        };
+                        let boot = span("Press BOOT");
+                        let hint = span("Space");
+                        assert!(
+                            hint.left() - boot.right() >= 16.,
+                            "{view:?}: {boot:?} {hint:?}"
+                        );
+                        assert!((hint.center().y - boot.center().y).abs() <= 1.);
+                    }
                     assert!(
                         !labels
                             .iter()
@@ -420,6 +463,9 @@ fn focus_fits_the_selected_name_before_abbreviating_it() {
     );
 }
 
+#[path = "shell_shortcuts_tests.rs"]
+mod keyboard;
+
 #[test]
 fn shortcuts_ignore_key_repeat_modals_and_text_focus() {
     let mut desk = waiting();
@@ -468,6 +514,12 @@ fn shortcuts_ignore_key_repeat_modals_and_text_focus() {
 #[test]
 fn desktop_keeps_board_controls_and_inspector_in_their_reference_regions() {
     let mut desk = waiting();
+    let key = desk.devices.get_mut(&PathBuf::from("second")).unwrap();
+    key.status["record"] = json!("active");
+    key.capture = inspector::Inspector::live(&key.status);
+    key.capture
+        .append_recorded(&[json!({"event":"recording","session":"second","seq":2,"ms":500})])
+        .unwrap();
     let ctx = egui::Context::default();
     configure(&ctx);
     let mut render = |view| {
@@ -503,6 +555,8 @@ fn desktop_keeps_board_controls_and_inspector_in_their_reference_regions() {
     assert!(bench["Press BOOT"].y > bench["Rotate"].y);
     assert!(bench["Tests"].x < 240.);
     let review = render(View::Timeline);
+    assert!(review.contains_key("Stop recording"));
+    assert!(!review.contains_key("Start recording"));
     assert!(review["Event details"].x > 390.);
     assert!(review["Return to live"].x > 900.);
     assert!(!review.contains_key("Press BOOT"));
@@ -536,5 +590,180 @@ fn diagnostics_offer_local_checks_only_on_the_host_tab() {
         assert_eq!(visible("Setup guide"), platform != std::env::consts::OS);
         assert!(visible("Desktop command"));
         assert!(!frame.shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("use of widget ID"))),"diagnostics controls share a widget ID");
+    }
+}
+
+fn press(key: Key) -> Vec<egui::Event> {
+    [true, false]
+        .map(|pressed| egui::Event::Key {
+            key,
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+            physical_key: None,
+        })
+        .to_vec()
+}
+
+#[test]
+fn empty_desktop_opens_workbench_and_timeline_with_shortcuts() {
+    for light in [false, true] {
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let mut desk = Desktop::default();
+        desk.prefs.light = light;
+        desk.prefs.apply(&ctx);
+        desk.update_saved(json!([]));
+        focus_frame(&mut desk, &ctx, vec![]);
+        let workbench = focus_frame(&mut desk, &ctx, press(Key::Num2));
+        for name in ["Virtual keys", "New virtual key", "Library", "Recordings"] {
+            assert!(
+                workbench.iter().any(|s| s == name),
+                "Workbench missing {name}"
+            );
+        }
+        let timeline = focus_frame(&mut desk, &ctx, press(Key::Num3));
+        assert!(timeline.iter().any(|s| s == "Open recording"));
+        assert!(!timeline.iter().any(|s| s == "Return to live"));
+        let focus = focus_frame(&mut desk, &ctx, press(Key::Num1));
+        assert!(focus.iter().any(|s| s == board::PREVIEW_HINT));
+        assert!(desk.devices.is_empty() && desk.last.is_none() && desk.opening.is_none());
+    }
+}
+
+#[test]
+fn recording_dialog_survives_refresh_without_a_key() {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut desk = Desktop {
+        opening: Some(Default::default()),
+        doctor: json!({}),
+        next: Some(Instant::now() + Duration::from_secs(60)),
+        ..Default::default()
+    };
+    let _ = ctx.run(Default::default(), |ctx| desk.refresh(ctx));
+    assert!(
+        desk.opening.is_some(),
+        "refresh dismissed the recording picker"
+    );
+    assert!(desk.devices.is_empty());
+}
+
+#[test]
+fn board_only_hides_the_desktop_and_returns_to_the_same_live_key() {
+    for view in [View::Focus, View::Workbench] {
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let mut desk = waiting();
+        desk.switch_view(view);
+        let path = desk.last.clone().unwrap();
+        let d = desk.devices.get_mut(&path).unwrap();
+        d.board.rotate();
+        d.board.angles = vec2(0.7, 0.3);
+        let before = focus_frame(&mut desk, &ctx, vec![]);
+        assert!(
+            before.iter().any(|s| s == "Board only"),
+            "missing Board only button in {view:?}"
+        );
+        focus_frame(&mut desk, &ctx, press(Key::B));
+        for key in [Key::R, Key::Num3, Key::N] {
+            let frame = focus_frame(&mut desk, &ctx, press(key));
+            assert!(
+                !frame.iter().any(|s| matches!(
+                    s.as_str(),
+                    "Focus"
+                        | "Workbench"
+                        | "Timeline"
+                        | "Key settings"
+                        | "Click BOOT"
+                        | "Hold"
+                        | "Lock"
+                        | "Rotate"
+                        | "Shortcuts"
+                        | "Board only"
+                        | "Virtual keys"
+                )),
+                "desktop controls leaked into Board only"
+            );
+            assert!(
+                frame.iter().any(|s| s == "Press BOOT"),
+                "missing prompt in Board only"
+            );
+            assert!(frame.iter().any(|s| s == "Deny"));
+            let d = &desk.devices[&path];
+            assert!(d.board.accepts_input() && d.can("touch"));
+            assert_eq!(d.board.angles, egui::Vec2::ZERO);
+            assert!(desk.current(&path));
+        }
+        focus_frame(&mut desk, &ctx, press(Key::Escape));
+        let after = focus_frame(&mut desk, &ctx, vec![]);
+        assert!(after.iter().any(|s| s == "Board only"));
+        assert!(desk.current(&path));
+        assert_eq!(desk.prefs.view, view);
+        assert!(desk.devices.values().all(|d| !d.busy()));
+    }
+}
+
+#[test]
+fn board_only_ends_when_the_selected_key_stops() {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut desk = waiting();
+    desk.switch_view(View::Focus);
+    let path = desk.last.clone().unwrap();
+    focus_frame(&mut desk, &ctx, press(Key::B));
+    focus_frame(&mut desk, &ctx, vec![]);
+    assert!(desk.expanded.is_some());
+    desk.devices.get_mut(&path).unwrap().status["process"] = json!(false);
+    assert!(desk.sync_running());
+    focus_frame(&mut desk, &ctx, vec![]);
+    assert!(desk.expanded.is_none());
+    assert!(!desk.current(&path));
+    let frame = focus_frame(&mut desk, &ctx, vec![]);
+    assert!(frame.iter().any(|s| s == "Board only"));
+    let next = desk.running().unwrap();
+    assert!(next.prompt.is_null() && !next.can("touch"));
+    assert!(desk.devices.values().all(|d| d.activity.is_none()));
+}
+
+#[test]
+fn temporary_marker_survives_view_switches_and_does_not_replace_connection_state() {
+    let mut desk = waiting();
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let path = PathBuf::from("second");
+    for d in desk.devices.values_mut() {
+        d.status["actions"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("restore"));
+    }
+    for view in [View::Focus, View::Workbench, View::Timeline] {
+        desk.switch_view(view);
+        let labels = focus_frame(&mut desk, &ctx, vec![]);
+        assert!(
+            labels.iter().any(|t| t == "Temporary"),
+            "no marker in {view:?}"
+        );
+        assert!(labels.iter().any(|t| t == "Connected"));
+        if view == View::Workbench {
+            assert!(labels.iter().any(|t| t == "Temporary keys"));
+        }
+    }
+    desk.switch_view(View::Focus);
+    desk.devices.get_mut(&path).unwrap().board.only = true;
+    let compact = focus_frame(&mut desk, &ctx, vec![]);
+    assert!(compact.iter().any(|t| t == "Temporary"));
+    desk.devices.get_mut(&path).unwrap().board.only = false;
+    focus_frame(&mut desk, &ctx, vec![]);
+    let d = desk.devices.get_mut(&path).unwrap();
+    d.status["actions"] = json!(["stop", "power-cycle"]);
+    for id in [Value::Null, json!("saved")] {
+        desk.devices.get_mut(&path).unwrap().status["device_id"] = id;
+        assert!(
+            !focus_frame(&mut desk, &ctx, vec![])
+                .iter()
+                .any(|t| t == "Temporary")
+        );
     }
 }

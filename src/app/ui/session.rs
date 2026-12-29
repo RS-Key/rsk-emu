@@ -19,13 +19,16 @@ impl<T: Send + 'static> Job<T> {
         let _ = self.0.recv();
     }
     pub fn take(slot: &mut Option<Self>) -> Option<Result<T>> {
-        let result = match slot.as_ref()?.0.try_recv() {
-            Ok(value) => value,
-            Err(mpsc::TryRecvError::Empty) => return None,
-            Err(_) => Err(anyhow::anyhow!("Operation stopped")),
-        };
+        let result = slot.as_ref()?.poll()?;
         *slot = None;
         Some(result)
+    }
+    pub fn poll(&self) -> Option<Result<T>> {
+        match self.0.try_recv() {
+            Ok(value) => Some(value),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(_) => Some(Err(anyhow::anyhow!("Operation stopped"))),
+        }
     }
 }
 
@@ -34,7 +37,7 @@ pub(super) enum Tab {
     #[default]
     Workspace,
     Events,
-    Build,
+    Settings,
     Tests,
 }
 
@@ -232,12 +235,31 @@ fn press(path: &Path, mut request: Value, rx: Receiver<Instant>) -> Result<Value
     Ok(result)
 }
 
+enum Reply {
+    Owner(Value),
+    Saved { session: Value, directory: PathBuf },
+}
+
+fn saved_recording(request: &Value, response: Value) -> Result<Reply> {
+    let path = request["record"]
+        .as_str()
+        .context("missing recording path")?;
+    ensure!(response["record"] == path, "recording changed while saving");
+    Ok(Reply::Saved {
+        session: request["session"].clone(),
+        directory: PathBuf::from(path),
+    })
+}
+
 pub(super) struct Device {
     pub path: PathBuf,
     pub status: Value,
     pub prompt: Value,
     pub tab: Tab,
+    pub reveal_profile: bool,
     pub inspector: inspector::Inspector,
+    pub capture: inspector::Inspector,
+    pub finished: Option<PathBuf>,
     pub message: String,
     pub fault: Option<String>,
     pub screen: Option<egui::TextureHandle>,
@@ -246,7 +268,6 @@ pub(super) struct Device {
     frame_id: Option<String>,
     panel_image: Option<std::sync::Arc<egui::ColorImage>>,
     pub board: board::Board,
-    pub settings: bool,
     pub contact: Option<Contact>,
     renewed: Option<Instant>,
     pub confirm: Option<workspace::Destructive>,
@@ -254,9 +275,10 @@ pub(super) struct Device {
     pub activity: Option<&'static str>,
     pub cancel: Option<Job<Value>>,
     pub browse: Option<Job<Option<String>>>,
-    command: Option<Job<Value>>,
+    command: Option<Job<Reply>>,
     next: Instant,
     sample: Option<Job<Sample>>,
+    temporary_store: bool,
     offline: bool,
     refreshing: bool,
     pub present: bool,
@@ -268,12 +290,14 @@ impl Device {
             status: Value::Null,
             prompt: Value::Null,
             tab: Tab::Workspace,
+            reveal_profile: false,
             inspector: Default::default(),
+            capture: Default::default(),
+            finished: None,
             message: String::new(),
             fault: None,
             screen: None,
             board: Default::default(),
-            settings: false,
             started: false,
             awaiting_paint: None,
             frame_id: None,
@@ -288,6 +312,7 @@ impl Device {
             command: None,
             next: Instant::now(),
             sample: None,
+            temporary_store: false,
             offline: false,
             refreshing: false,
             present: true,
@@ -312,8 +337,29 @@ impl Device {
     pub fn active(&self) -> bool {
         !self.offline && self.status["process"] == true
     }
+    pub fn temporary(&self) -> bool {
+        // An existing directory and a temporary snapshot copy both report
+        // "snapshot". Only the copy offers restore during normal operation.
+        self.active()
+            && (self.temporary_store
+                || enabled(&self.status, "restore")
+                || matches!(
+                    self.status["build"]["origin"].as_str(),
+                    Some("factory" | "profile")
+                ))
+    }
+    pub fn recording(&self) -> bool {
+        self.active() && self.status["record"].is_string()
+    }
     pub fn busy(&self) -> bool {
         self.refreshing || self.command.is_some() || self.status["series"].is_object()
+    }
+    pub fn can_answer(&self, action: &str) -> bool {
+        self.state() == State::Waiting
+            && self.status["request"].is_string()
+            && self.status["request"] == self.prompt["request"]
+            && enabled(&self.prompt, action)
+            && self.can(action)
     }
     pub fn can(&self, name: &str) -> bool {
         self.active()
@@ -321,7 +367,7 @@ impl Device {
             && (self.status["controller"].is_null()
                 || matches!(name, "take-control" | "resume" | "stop" | "panel" | "frame"))
             && (!matches!(name, "button" | "press" | "touch" | "deny")
-                || self.board.accepts_input() && !self.settings)
+                || self.board.accepts_input() && self.tab != Tab::Settings)
             && enabled(&self.status, name)
             && !(name == "press" && self.status["touch_pending"] == true)
     }
@@ -341,7 +387,14 @@ impl Device {
     fn issue(&mut self, ctx: &egui::Context, label: &'static str, q: Value) {
         let endpoint = self.path.clone();
         let request = command(&self.status, q);
-        self.command = Some(Job::spawn(ctx, move || ipc::request(&endpoint, request)));
+        self.command = Some(Job::spawn(ctx, move || {
+            if request["action"] == "stop-recording" {
+                let response = ipc::request(&endpoint, request.clone())?;
+                saved_recording(&request, response)
+            } else {
+                ipc::request(&endpoint, request).map(Reply::Owner)
+            }
+        }));
         self.message.clear();
         self.activity = Some(label);
     }
@@ -354,7 +407,9 @@ impl Device {
                 &self.status,
                 json!({"action":"press","duration":CONTACT_MS,"x":x,"y":y,"control_epoch":self.status["control_epoch"]}),
             );
-            self.command = Some(Job::spawn(ctx, move || press(&path, request, rx)));
+            self.command = Some(Job::spawn(ctx, move || {
+                press(&path, request, rx).map(Reply::Owner)
+            }));
             self.message.clear();
             self.awaiting_paint = Some(contact.start);
             self.renewed = Some(contact.start);
@@ -364,7 +419,7 @@ impl Device {
         } else if let Some(contact) = &self.contact {
             if contact.start.elapsed() >= Duration::from_secs(10)
                 || !self.active()
-                || self.settings
+                || self.tab == Tab::Settings
                 || !self.board.accepts_input()
                 || !self.status["controller"].is_null()
                 || !enabled(&self.status, "press")
@@ -396,8 +451,8 @@ impl Device {
         self.confirm = None;
         self.clear_frame();
     }
-    pub fn frame(&self) -> Option<&egui::ColorImage> {
-        self.panel_image.as_deref()
+    pub fn board_frame(&mut self) -> (&mut board::Board, Option<&egui::ColorImage>) {
+        (&mut self.board, self.panel_image.as_deref())
     }
     pub fn clear_frame(&mut self) {
         self.board.changed();
@@ -409,13 +464,15 @@ impl Device {
     }
     fn accept(&mut self, ctx: &egui::Context, sample: Sample) -> Result<()> {
         let s = sample.status;
+        // BOOTSEL and worker failures narrow the action list for the same store.
+        self.temporary_store = s["session"] == self.status["session"]
+            && (self.temporary_store || enabled(&self.status, "restore"));
         if s["session"] != self.status["session"] {
             self.started = false;
             self.inspector = inspector::Inspector::live(&s);
             let model = self.status.is_null().then_some(self.board.pico).flatten();
             self.board = Default::default();
             self.board.pico = model;
-            self.settings = false;
             self.confirm = None;
             self.message.clear();
             self.tests = Default::default();
@@ -445,12 +502,18 @@ impl Device {
         if s["paused"] == true && s["pause_id"] != self.status["pause_id"] {
             self.tab = Tab::Events;
         }
+        if s["session"] != self.status["session"] || s["record"] != self.status["record"] {
+            self.capture = inspector::Inspector::live(&s);
+        }
         self.status = s;
         self.prompt = sample.prompt;
         self.offline = false;
         self.refreshing = false;
         self.fault = sample.error;
         self.inspector.append(&sample.rows)?;
+        if self.recording() {
+            self.capture.append_recorded(&sample.rows)?;
+        }
         if let Some((id, bytes)) = sample.frame {
             self.started = true;
             self.awaiting_paint = None;
@@ -487,7 +550,10 @@ impl Device {
             self.contact = None;
             match result {
                 Err(e) => self.message = e.to_string(),
-                Ok(row) if row["process"] == false => {
+                Ok(Reply::Saved { session, directory }) if session == self.status["session"] => {
+                    self.finished = Some(directory);
+                }
+                Ok(Reply::Owner(row)) if row["process"] == false => {
                     self.refreshing = false;
                     self.offline = false;
                     self.status = row;
@@ -496,6 +562,15 @@ impl Device {
                 }
                 Ok(_) => (),
             }
+        }
+        if ctx.input(|i| i.viewport().minimized == Some(true)) {
+            // A prompt may have changed while polling was suspended.
+            self.refreshing |= self.active();
+            self.sample = None;
+            self.contact = None;
+            self.confirm = None;
+            self.next = Instant::now();
+            return;
         }
         if let Some(result) = Job::take(&mut self.sample) {
             match result {
@@ -559,10 +634,12 @@ impl Device {
     }
 }
 
-fn command(s: &Value, mut q: Value) -> Value {
+pub(super) fn command(s: &Value, mut q: Value) -> Value {
     q["session"] = s["session"].clone();
     q["attachment"] = s["attachment"].clone();
-    if q["action"] == "take-control" {
+    if q["action"] == "stop-recording" {
+        q["record"] = s["record"].clone();
+    } else if q["action"] == "take-control" {
         q["control_epoch"] = s["control_epoch"].clone();
     } else if q["action"] == "resume" {
         q["pause_id"] = s["pause_id"].clone();

@@ -19,9 +19,6 @@ impl Default for Settings {
         }
     }
 }
-fn recording(d: &Device) -> bool {
-    d.status["record"].is_string()
-}
 fn progress(d: &Device) -> String {
     let series = &d.status["series"];
     if series.is_object() {
@@ -30,20 +27,20 @@ fn progress(d: &Device) -> String {
         "Not running".into()
     }
 }
-fn recording_pane(ui: &mut Ui, d: &mut Device, r: Rect) {
-    let h = row(r, 0., 40.);
-    header(ui, h, "Session recording");
-    let active = recording(d);
+fn recording_pane(ui: &mut Ui, d: &mut Device, head: Rect) {
+    let active = d.recording();
     right(
         ui,
-        inset(h, 16.),
+        head,
         if active { "Recording" } else { "Idle" },
         if active { GOOD } else { MUTED },
     );
-    let area = inset(r, 16.);
-    label(ui, row(area, 52., 26.), "Report directory", body(), SUB);
-    let controls = row(area, 80., 32.);
-    let mut slot = child(ui, "record", below(area, 78.));
+    let field = band(ui, 26.);
+    label(ui, field, "Report directory", body(), SUB);
+    let controls = band(ui, 34.);
+    ui.add_space(14.);
+    let action = band(ui, 34.);
+    let mut slot = child(ui, "record", controls.union(action));
     if active {
         let dir = metadata::value(&d.status["record"]);
         label(ui, controls, &dir, mono(), INK);
@@ -53,23 +50,7 @@ fn recording_pane(ui: &mut Ui, d: &mut Device, r: Rect) {
         {
             ui.ctx().copy_text(dir);
         }
-        if !d.can("stop-recording") {
-            slot.disable();
-        }
-        if button(
-            &mut slot,
-            cell(row(area, 124., 32.), 0., 156.),
-            "Finish recording",
-            Icon::Record,
-        )
-        .clicked()
-        {
-            d.send(
-                ui.ctx(),
-                "Finishing recording…",
-                json!({"action":"stop-recording"}),
-            );
-        }
+        capture::stop(&mut slot, d, cell(action, 0., 156.));
     } else {
         if d.browse.is_some() || !d.can("record") {
             slot.disable();
@@ -78,32 +59,13 @@ fn recording_pane(ui: &mut Ui, d: &mut Device, r: Rect) {
             &mut slot,
             cell(controls, 0., controls.width() - 114.),
             &mut d.tests.path,
-            "Choose output directory",
+            "Emulator library",
         );
         if button(&mut slot, tail(controls, 106.), "Browse…", Icon::Folder).clicked() {
             d.browse = Some(dialogs::browse(ui.ctx(), dialogs::Kind::Folder));
         }
-        if d.tests.path.is_empty() {
-            slot.disable();
-        }
-        if control(
-            &mut slot,
-            cell(row(area, 124., 32.), 0., 150.),
-            "Start recording",
-            Icon::Record,
-            PRIMARY,
-        )
-        .clicked()
-        {
-            match std::path::absolute(&d.tests.path) {
-                Ok(dir) => d.send(
-                    ui.ctx(),
-                    "Starting recording…",
-                    json!({"action":"record","directory":dir}),
-                ),
-                Err(e) => d.message = e.to_string(),
-            }
-        }
+        let directory = path(&d.tests.path);
+        capture::start(&mut slot, d, cell(action, 0., 156.), directory.as_deref());
     }
 }
 fn number(ui: &mut Ui, r: Rect, name: &str, v: &mut u32, range: std::ops::RangeInclusive<u32>) {
@@ -113,56 +75,55 @@ fn number(ui: &mut Ui, r: Rect, name: &str, v: &mut u32, range: std::ops::RangeI
     outline(ui, r, BORDER);
     ui.place(r, egui::DragValue::new(v).range(range));
 }
-fn reconnect_pane(ui: &mut Ui, d: &mut Device, r: Rect) {
-    let h = row(r, 0., 40.);
-    header(ui, h, "Reconnect test");
-    let area = inset(r, 16.);
+fn reconnect_pane(ui: &mut Ui, d: &mut Device, head: Rect) {
     let running = d.status["series"].is_object();
     right(
         ui,
-        inset(h, 16.),
+        head,
         if running { "Running" } else { "Idle" },
-        MUTED,
+        if running { GOOD } else { MUTED },
     );
-    if !session::enabled(&d.status, "cycle") {
+    if !session::enabled(&d.status, "cycle") && !running {
+        let hint = band(ui, 28.);
         label(
             ui,
-            row(area, 55., 30.),
-            "Requires a local USB client.",
+            hint,
+            "Connect with a local USB/IP client to run reconnect tests.",
             body(),
             SUB,
         );
         return;
     }
-    let mut fields = child(ui, "cycles", below(area, 48.));
+    let a = band(ui, 60.);
+    ui.add_space(14.);
+    let action = band(ui, 34.);
+    let mut fields = child(ui, "cycles", a.union(action));
     let ready = d.can("cycle") && d.status["ready"] == true;
     if !ready {
         fields.disable();
     }
-    let a = row(area, 52., 60.);
-    let half = (area.width() - 16.) / 2.;
+    let width = (a.width() - 32.) / 3.;
     number(
         &mut fields,
-        cell(a, 0., half),
+        cell(a, 0., width),
         "Cycles",
         &mut d.tests.cycles,
         1..=1000,
     );
     number(
         &mut fields,
-        tail(a, half),
+        cell(a, width + 16., width),
         "Interval (ms)",
         &mut d.tests.interval,
         0..=60000,
     );
     number(
         &mut fields,
-        row(area, 120., 60.),
+        tail(a, width),
         "Time limit (seconds)",
         &mut d.tests.timeout,
         1..=86400,
     );
-    let action = row(area, 192., 32.);
     if running {
         label(ui, action, progress(d), body(), INK);
         if d.cancel.is_none()
@@ -185,9 +146,10 @@ fn reconnect_pane(ui: &mut Ui, d: &mut Device, r: Rect) {
         d.send(ui.ctx(),"Running reconnect test…",json!({"action":"cycle","count":d.tests.cycles,"interval":d.tests.interval,"timeout":d.tests.timeout}));
     }
     if !running && !ready {
+        let hint = band(ui, 28.);
         label(
             ui,
-            row(area, 232., 28.),
+            hint,
             "Connect the key and wait until it is ready.",
             small(),
             SUB,
@@ -199,39 +161,15 @@ fn reconnect_pane(ui: &mut Ui, d: &mut Device, r: Rect) {
                 info.push_str(&format!("    {k} {v}"));
             }
         }
-        let status = row(area, 232., 28.);
+        let status = band(ui, 28.);
         label(ui, status, &info, small(), SUB);
         ui.interact(status, ui.id().with("last"), egui::Sense::hover())
             .on_hover_text(info);
     }
 }
-pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect) {
-    if !d.active() {
-        header(ui, row(r, 0., 40.), "Tests & recordings");
-        label(
-            ui,
-            inset(row(r, 50., 32.), 16.),
-            "Requires a running key.",
-            body(),
-            SUB,
-        );
-        return;
-    }
-    let half = r.width() / 2.;
-    let a = cell(r, 0., half);
-    recording_pane(ui, d, a);
-    reconnect_pane(ui, d, rest(r, half));
-    vertical(ui, a);
-    line(
-        ui,
-        row(
-            r,
-            0.,
-            if d.inspector.last_cycle().is_some() || d.status["ready"] != true {
-                270.
-            } else {
-                240.
-            },
-        ),
-    );
+pub(super) fn show(ui: &mut Ui, d: &mut Device) {
+    sections::panel(ui, "Session recording", |ui, head| {
+        recording_pane(ui, d, head)
+    });
+    sections::panel(ui, "Reconnect test", |ui, head| reconnect_pane(ui, d, head));
 }

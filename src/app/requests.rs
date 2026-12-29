@@ -9,6 +9,8 @@
     clippy::cast_possible_truncation
 )]
 mod card;
+mod controls;
+use rsk_device::async_apdu::{self, Operation};
 mod info;
 pub(super) use info::{MEMBERS as GET_INFO_FIELDS, algorithm};
 mod response;
@@ -188,7 +190,15 @@ fn card(selected: &mut card::Selection, data: &[u8]) -> Option<(Key, Kind, Value
     row["raw"] = json!(hex(data.get(..10 + visible)?));
     row["masked"] = json!(body.len() > visible);
     let kind = if cmd == 0x6f {
-        Kind::apdu(body, selected.0)
+        if async_apdu::reserved(body) {
+            Kind::Async(Operation::identify(body))
+        } else if selected.0 == Some(card::Applet::Fido)
+            && matches!(body, [0x80, 0x11, 0 | 0x11, 0, ..])
+        {
+            Kind::Ctap(None)
+        } else {
+            Kind::apdu(body, selected.0)
+        }
     } else {
         Kind::Reader(cmd)
     };

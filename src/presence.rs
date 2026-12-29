@@ -110,6 +110,13 @@ impl EmuPresence {
             PresenceMode::Instant => unreachable!(),
         };
         self.signals.set_up_pending(false);
+        use rsk_device::async_apdu::Outcome;
+        self.signals.card().set_outcome(match verdict {
+            Verdict::Confirmed => Outcome::Completed,
+            Verdict::Declined => Outcome::Declined,
+            Verdict::Cancelled => Outcome::Cancelled,
+            Verdict::Timeout => Outcome::TimedOut,
+        });
         if matches!(verdict, Verdict::Timeout)
             && std::env::var("RSK_EMU_EVENTS").as_deref() == Ok("2")
         {

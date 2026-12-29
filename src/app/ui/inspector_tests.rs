@@ -222,3 +222,128 @@ fn shrinking_the_event_list_keeps_the_selected_row_visible() {
         assert!(output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="00:00.016" && t.pos.y < height && s.clip_rect.contains(t.pos))),"latest row clipped at height {height}");
     }
 }
+
+#[test]
+fn offline_timeline_plays_a_dropped_report_and_keeps_its_position() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("report.json");
+    let report = json!({
+        "version":2, "complete":true, "session":"offline", "duration_ms":3000,
+        "backend":"native", "transport":"usbip",
+        "events":[
+            {"event":"start","ms":0},
+            {"event":"waiting","ms":1000,"request":"q"},
+            {"event":"denied","ms":2000,"request":"q"},
+            {"event":"stopped","ms":3000}
+        ]
+    });
+    std::fs::write(&path, report.to_string()).unwrap();
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut desk = Desktop {
+        doctor: json!({}),
+        next: Some(Instant::now() + Duration::from_secs(60)),
+        ..Default::default()
+    };
+    desk.switch_view(View::Timeline);
+    let render = |desk: &mut Desktop, time, files, click| {
+        let mut events = Vec::new();
+        if let Some(pos) = click {
+            events.push(egui::Event::PointerMoved(pos));
+            events.extend([true, false].map(|pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: Default::default(),
+            }));
+        }
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(940., 660.))),
+            time: Some(time),
+            events,
+            dropped_files: files,
+            ..Default::default()
+        };
+        let mut area = egui::Id::NULL;
+        let output = ctx.run(raw, |ctx| {
+            desk.refresh(ctx);
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    area = ui.id().with(egui::Id::new("recording"));
+                    desk.show(ui);
+                });
+        });
+        assert!(!output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t)
+            if t.galley.text().contains("use of widget ID") || t.galley.text() == "Return to live")));
+        assert!(desk.devices.is_empty() && desk.last.is_none());
+        area
+    };
+    let file = egui::DroppedFile {
+        path: Some(path),
+        ..Default::default()
+    };
+    let area = render(&mut desk, 0., vec![file], None);
+    assert!(desk.opening.is_some());
+    let start = Instant::now();
+    while desk.opening.is_some() && start.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(5));
+        render(&mut desk, 0.1, vec![], None);
+    }
+    assert!(desk.report.as_ref().is_some_and(Inspector::saved));
+    render(&mut desk, 0.2, vec![], None);
+    let control = |name| ctx.read_response(area.with(name)).unwrap().rect.center();
+    let play = control("play");
+    let selected = |desk: &Desktop| desk.report.as_ref().unwrap().selected;
+    render(&mut desk, 1., vec![], Some(play));
+    render(&mut desk, 2.1, vec![], None);
+    assert_eq!(selected(&desk), Some(1));
+    render(&mut desk, 2.2, vec![], Some(play));
+    render(&mut desk, 4., vec![], None);
+    assert_eq!(selected(&desk), Some(1));
+    render(&mut desk, 4.1, vec![], Some(control("Next")));
+    assert_eq!(selected(&desk), Some(2));
+    render(&mut desk, 4.2, vec![], Some(control("Previous")));
+    assert_eq!(selected(&desk), Some(1));
+    render(&mut desk, 4.3, vec![], Some(play));
+    assert!(desk.report.as_ref().unwrap().transport.clock.is_some());
+    desk.switch_view(View::Workbench);
+    render(&mut desk, 4.4, vec![], None);
+    desk.switch_view(View::Timeline);
+    render(&mut desk, 8., vec![], None);
+    assert!(desk.report.as_ref().unwrap().transport.clock.is_none());
+    assert_eq!(selected(&desk), Some(1));
+    render(&mut desk, 8.1, vec![], Some(control("Open recording")));
+    assert!(desk.opening.is_some());
+    desk.opening = None;
+    render(&mut desk, 8.2, vec![], Some(control("Close recording")));
+    assert!(desk.report.is_none() && matches!(desk.page, Page::Report));
+}
+
+#[test]
+fn timeline_uses_the_last_start_marker_and_a_recording_clock() {
+    let status = json!({"session":"a"});
+    let event = |seq, ms, kind| json!({"session":"a","seq":seq,"ms":ms,"event":kind});
+    let rows = [
+        event(1, 50, "listening"),
+        event(2, 500, "recording"),
+        event(3, 900, "step"),
+        event(4, 1010, "recording"),
+        event(5, 1020, "step"),
+    ];
+    let mut capture = Inspector::live(&status);
+    capture.append_recorded(&rows).unwrap();
+    capture.append_recorded(&[event(6, 1030, "step")]).unwrap();
+    assert_eq!(capture.len(), 3);
+    assert_eq!(capture.rows[0]["seq"], 4);
+    assert!(capture.rows[0].get("gap").is_none());
+    assert!(capture.rows[0]["before"].is_null());
+    assert_eq!(capture.rows[0]["ms"], 0);
+    assert_eq!(capture.rows[1]["ms"], 10);
+    assert_eq!(capture.rows[2]["ms"], 20);
+
+    let mut startup = Inspector::live(&status);
+    startup.append_recorded(&rows[..1]).unwrap();
+    assert_eq!(startup.rows[0]["event"], "listening");
+    assert_eq!(startup.rows[0]["ms"], 50);
+}

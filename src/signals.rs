@@ -15,6 +15,7 @@ pub const SCOPE_OTP: u8 = 3;
 
 #[derive(Default)]
 pub struct Signals {
+    pub(crate) card: std::sync::Mutex<crate::async_apdu::Card>,
     /// Set while the device thread waits for a touch, so the CTAPHID connection
     /// streams `STATUS_UPNEEDED` rather than `STATUS_PROCESSING` — that is what
     /// makes a client say "touch your security key".
@@ -147,6 +148,9 @@ impl Signals {
     /// end that one. `rsk_device::presence::Arbiter::cancel_otp_wait` gates the
     /// same rule on the writing side.
     pub fn cancelled(&self) -> bool {
+        if self.up_pending_for(SCOPE_CCID) && self.card().cancelled() {
+            return true;
+        }
         let active = self.active_cid.load(Ordering::Acquire);
         if active != 0 && self.cancel_cid.load(Ordering::Acquire) == active {
             return true;

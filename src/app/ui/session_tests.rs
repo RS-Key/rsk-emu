@@ -206,6 +206,72 @@ fn preview_polls_only_after_touch_and_stops_at_the_first_frame_or_error() {
 }
 
 #[test]
+fn minimized_windows_do_not_schedule_status_reads() {
+    let ctx = egui::Context::default();
+    let mut device = Device::new("one".into());
+    let status = json!({"process":true,"request":"q","actions":["touch","deny"]});
+    device.status = status.clone();
+    device.contact = Some(Contact::new().0);
+    assert!(device.can("touch"));
+    let mut input = egui::RawInput::default();
+    input
+        .viewports
+        .get_mut(&egui::ViewportId::ROOT)
+        .unwrap()
+        .minimized = Some(true);
+    let _ = ctx.run(input, |ctx| device.update(ctx, true));
+    assert!(device.sample.is_none());
+    assert!(device.contact.is_none());
+    assert!(!device.can("touch") && !device.can("deny"));
+    device
+        .accept(
+            &ctx,
+            Sample {
+                status,
+                prompt: Value::Null,
+                rows: vec![],
+                frame: None,
+                error: None,
+            },
+        )
+        .unwrap();
+    assert!(device.can("touch") && device.can("deny"));
+}
+
+#[test]
+fn decorative_transitions_leave_time_between_paints() {
+    let ctx = egui::Context::default();
+    let frame = |time: f64, active| {
+        let input = egui::RawInput {
+            time: Some(time),
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.style_mut().animation_time = motion::HOVER;
+                let id = ui.id();
+                motion::changed(ui, id, ui.max_rect(), active, BLUE);
+                motion::indicator(ui, ui.max_rect(), if active { 64. } else { 0. }, 64.);
+            });
+        })
+        .viewport_output[&egui::ViewportId::ROOT]
+            .repaint_delay
+    };
+    for _ in 0..4 {
+        frame(0., false);
+    }
+    for i in 0..4 {
+        frame(0.01 * f64::from(i), true);
+    }
+    let delay = frame(0.05, true);
+    assert!(
+        !delay.is_zero() && delay <= Duration::from_millis(17),
+        "{delay:?}"
+    );
+    assert!(frame(0.7, true) > Duration::from_millis(17));
+}
+
+#[test]
 fn polling_does_not_spin_for_the_last_frame_before_a_deadline() {
     let ctx = egui::Context::default();
     let mut device = Device::new("one".into());
@@ -262,4 +328,124 @@ fn unchanged_lcd_survives_prompt_recognition_without_reusing_a_contact() {
     status["attachment"] = json!(2);
     device.accept(&ctx, sample(status, None)).unwrap();
     assert!(device.screen.is_none());
+}
+
+#[test]
+fn each_capture_is_independent_of_the_workbench_history() {
+    let ctx = egui::Context::default();
+    let mut key = Device::new("one".into());
+    let mut accept = |dir: Option<&str>, seq, kind, expected| {
+        let status = json!({"session":"a", "process":true, "record":dir});
+        key.accept(
+            &ctx,
+            Sample {
+                status,
+                rows: vec![json!({"session":"a","seq":seq,"event":kind,"ms":seq})],
+                prompt: Value::Null,
+                frame: None,
+                error: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(key.inspector.len(), seq);
+        assert_eq!(key.capture.len(), expected);
+    };
+    accept(None, 1, "listening", 0);
+    accept(Some("first"), 2, "recording", 1);
+    accept(Some("first"), 3, "step", 2);
+    accept(Some("second"), 4, "recording", 1);
+    accept(None, 5, "step", 0);
+}
+
+#[test]
+fn stop_opens_only_the_report_that_was_on_screen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let record =
+        report::Recording::new(tmp.path(), "a", &json!({"board":"default"}), "usbip").unwrap();
+    let path = record.directory.clone();
+    record.finish(true).unwrap();
+    let status = json!({"session":"a","attachment":7,"process":true,"record":path});
+    let stop = command(&status, json!({"action":"stop-recording"}));
+    assert_eq!(stop["record"], json!(path));
+    assert_eq!(stop["session"], "a");
+    assert!(saved_recording(&stop, json!({"record":"another"})).is_err());
+
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut desk = Desktop {
+        doctor: json!({}),
+        next: Some(Instant::now() + Duration::from_secs(60)),
+        ..Default::default()
+    };
+    let address = PathBuf::from("a.sock");
+    desk.select(address.clone());
+    let key = desk.devices.get_mut(&address).unwrap();
+    key.status = status;
+    key.board.pico = Some(true);
+    let (tx, rx) = mpsc::channel();
+    tx.send(saved_recording(&stop, json!({"record":path})))
+        .unwrap();
+    key.command = Some(Job(rx));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while desk.report.is_none() && Instant::now() < deadline {
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .minimized = Some(true);
+        let _ = ctx.run(input, |ctx| desk.refresh(ctx));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(matches!(desk.page, Page::Report));
+    let view = desk.report.unwrap();
+    assert!(view.saved() && view.pico);
+    assert_eq!(view.session, "a");
+    assert!(desk.devices[&address].active());
+}
+
+#[test]
+fn the_storage_warning_follows_the_owner_across_boot_modes() {
+    let ctx = egui::Context::default();
+    let mut device = Device::new("one".into());
+    let mut observe = |status| {
+        device
+            .accept(
+                &ctx,
+                Sample {
+                    status,
+                    rows: vec![],
+                    prompt: Value::Null,
+                    frame: None,
+                    error: None,
+                },
+            )
+            .unwrap();
+        device.temporary()
+    };
+    assert!(observe(
+        json!({"session":"a","process":true,"build":{"origin":"snapshot"},"actions":["restore"]})
+    ));
+    assert!(observe(
+        json!({"session":"a","process":true,"bootloader":true,"actions":["stop"]})
+    ));
+    assert!(observe(
+        json!({"session":"a","process":true,"fault":true,"actions":["stop"]})
+    ));
+    assert!(!observe(
+        json!({"session":"b","process":true,"device_id":null,"actions":["stop"]})
+    ));
+    assert!(!observe(
+        json!({"session":"c","process":true,"device_id":"saved","actions":["snapshot"]})
+    ));
+    for origin in ["factory", "profile"] {
+        assert!(observe(
+            json!({"session":origin,"process":true,"build":{"origin":origin},
+            "bootloader":true,"actions":["stop"]})
+        ));
+    }
+    assert!(!observe(
+        json!({"session":"d","process":true,"build":{"origin":"snapshot"},
+        "bootloader":true,"actions":["stop"]})
+    ));
 }

@@ -88,10 +88,13 @@ impl Owner {
             build.settings = Value::Null;
         }
         storage.commit(&build, &options)?;
-        if options.store.is_none() {
-            storage.freeze()?;
-        }
         let session = id()?;
+        if options.store.is_none() {
+            let baseline = storage.freeze()?;
+            if let Some(origin) = build.origin.take() {
+                origin.save(baseline, &session)?;
+            }
+        }
         build.metadata["device_id"] = json!(options.device.as_ref().unwrap_or(&session));
         let transport = if options.usbredir.is_some() {
             "usbredir"
@@ -638,7 +641,7 @@ impl Owner {
             .queue
             .iter()
             .filter(|e| e["seq"].as_u64().is_some_and(|seq| seq > after))
-            .take(32)
+            .take(EVENT_PAGE_SIZE)
         {
             let mut item = row.clone();
             if q["local_details"] != true
@@ -1077,15 +1080,16 @@ pub(super) fn stop_flag() -> Result<Arc<AtomicBool>> {
     Ok(stopping)
 }
 
-pub(super) fn initialize(options: NewKey) -> Result<()> {
+pub(super) fn initialize(options: NewKey) -> Result<Option<profile::history::Origin>> {
     let mut key = Owner::new(options)?;
     if key.build.display {
         // USB can stay offline until the user completes onboarding.
         panel::info(key.engine()?)?;
     }
-    key.finish(true)
+    key.finish(true)?;
+    Ok(key.build.origin.take())
 }
-pub fn serve(mut options: NewKey) -> Result<()> {
+pub fn serve(mut options: NewKey, output: &output::Output) -> Result<()> {
     let watch = if options.supervised {
         Some(
             options
@@ -1132,7 +1136,7 @@ pub fn serve(mut options: NewKey) -> Result<()> {
     let shared = Arc::new(Mutex::new(owner));
     let stop_reply = ipc::listen(listener, &shared);
     endpoint.ready()?;
-    println!("{row}");
+    output.print(&row);
     loop {
         sleep(Duration::from_millis(15));
         let mut owner = shared

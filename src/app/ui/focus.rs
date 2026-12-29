@@ -100,7 +100,7 @@ impl Desktop {
         if hidden > 0 {
             let res = button(ui, cell(strip, x, 50.), &format!("+{hidden}"), Icon::None)
                 .on_hover_text("All virtual keys");
-            egui::Popup::menu(&res).show(|ui| {
+            style::menu(&res).show(|ui| {
                 ui.set_width(245.);
                 egui::ScrollArea::vertical()
                     .max_height(380.)
@@ -113,7 +113,14 @@ impl Desktop {
     }
 }
 
-pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, keys: bool) -> Rect {
+pub(super) fn show(
+    ui: &mut Ui,
+    d: &mut Device,
+    r: Rect,
+    prefs: Preferences,
+    keys: bool,
+    update: Option<&profile::history::Update>,
+) -> Rect {
     let (left, right) = layout(r);
     let short = right.height() < 595.;
     let panel = d.status["panel"] == true;
@@ -122,7 +129,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     let unavailable = state == State::Unavailable && !ui.visuals().dark_mode;
     let rom = !unavailable && d.active() && d.status["bootloader"] == true;
     if !rom && d.status["panel"].is_null() {
-        workspace::gestures(ui, d, row(left, 0., 180.));
+        workspace::gestures(ui, d, row(left, 0., 180.), prefs.hold_ms);
         metadata::summary(ui, d, below(left, 180.));
     } else {
         board::show(ui, d, left, prefs, keys);
@@ -145,7 +152,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     {
         d.board.lock();
         d.contact = None;
-        d.settings = true;
+        d.tab = Tab::Settings;
     }
     let y = if short { 104. } else { 121. };
     workspace::connection(ui, d, row(right, y, 24.));
@@ -160,23 +167,21 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     let w = label(ui, cell(a, 23., a.width() - 44.), source, small(), BLUE);
     icon(ui, a.left_center() + vec2(w + 35., 0.), Icon::Next, BLUE);
     if click(ui, a, "profile", "Device & build")
-        .on_hover_text("Device & build")
+        .on_hover_text("Key settings → Device & build")
         .clicked()
     {
-        d.tab = Tab::Build;
+        d.tab = Tab::Settings;
     }
     if d.can("bootsel") {
         if link(ui, tail(build, 124.), "Enter BOOTSEL") {
             d.confirm = Some(workspace::Destructive::Bootsel);
         }
-    } else if d.status["record"].is_string()
-        && d.active()
-        && link(ui, tail(build, 106.), "Recording")
-    {
+    } else if d.recording() && link(ui, tail(build, 106.), "Recording") {
         d.tab = Tab::Tests;
     }
     let gap = if short { 14. } else { 29. };
     let section = workspace::notices(ui, d, below(right, y + 55. + gap));
+    let section = profile_changes::notice(ui, d, section, update);
     line(ui, row(section, 0., 1.));
     let (title, context, symbol) = if unavailable || !d.active() {
         let hint = if !d.active() {
@@ -307,7 +312,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
             d.tab = Tab::Events;
         }
     }
-    workspace::actions(ui, d, tail(tools, 34.));
+    workspace::actions(ui, d, tail(tools, 34.), View::Focus);
     if waiting && panel {
         workspace::response(
             ui,

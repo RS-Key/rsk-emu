@@ -18,9 +18,11 @@ pub(in super::super) enum Icon {
     Down,
     Minus,
     Expand,
+    Pin,
     Keyboard,
     Gear,
     Arrow,
+    ArrowLeft,
     Back,
     Forward,
     Pause,
@@ -34,6 +36,7 @@ pub(in super::super) enum Icon {
     Link,
     Unlink,
     Record,
+    Stop,
     Copy,
     Check,
     Alert,
@@ -160,6 +163,20 @@ pub(in super::super) fn icon(ui: &Ui, at: Pos2, i: Icon, c: Color32) {
         }
         Icon::Down => path(&[(-5., -2.), (0., 3.), (5., -2.)]),
         Icon::Minus => path(&[(-5., 0.), (5., 0.)]),
+        Icon::Pin => {
+            path(&[
+                (1., -7.),
+                (7., -1.),
+                (5., -1.),
+                (1., 3.),
+                (1., 6.),
+                (-6., -1.),
+                (-3., -1.),
+                (1., -5.),
+                (1., -7.),
+            ]);
+            path(&[(-2.5, 2.5), (-7., 7.)]);
+        }
         Icon::Expand => {
             for x in [-1., 1.] {
                 for y in [-1., 1.] {
@@ -191,9 +208,10 @@ pub(in super::super) fn icon(ui: &Ui, at: Pos2, i: Icon, c: Color32) {
                 edge,
             ));
         }
-        Icon::Arrow => {
+        Icon::Arrow | Icon::ArrowLeft => {
+            let s = if i == Icon::ArrowLeft { -1. } else { 1. };
             path(&[(-6., 0.), (6., 0.)]);
-            path(&[(1., -5.), (6., 0.), (1., 5.)]);
+            path(&[(s, -5.), (6. * s, 0.), (s, 5.)]);
         }
         Icon::Back | Icon::Forward => {
             let s = if i == Icon::Back { -1. } else { 1. };
@@ -348,6 +366,9 @@ pub(in super::super) fn icon(ui: &Ui, at: Pos2, i: Icon, c: Color32) {
         }
         Icon::Record => {
             p.circle_stroke(at, 5., edge);
+        }
+        Icon::Stop => {
+            p.rect_filled(Rect::from_center_size(at, vec2(10., 10.)), 2, c);
         }
         Icon::Alert => {
             path(&[(0., -6.), (6., 5.), (-6., 5.), (0., -6.)]);

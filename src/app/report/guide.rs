@@ -45,7 +45,7 @@ fn hint(step: &Value, next: Option<&Value>) -> &'static str {
     }
 }
 
-pub fn follow(path: &Path, control: &Path, timeout: u64) -> Result<Value> {
+pub fn follow(path: &Path, control: &Path, timeout: u64, output: &output::Output) -> Result<Value> {
     let data = load(path)?;
     ensure!(
         data["complete"] == true && data["truncated"] == false,
@@ -68,12 +68,16 @@ pub fn follow(path: &Path, control: &Path, timeout: u64) -> Result<Value> {
     let mut notified = None;
     while let Some(step) = steps.get(matched) {
         if notified != Some(matched) {
-            eprintln!(
-                "Step {}/{}: {step}  {}",
-                matched + 1,
-                steps.len(),
-                hint(step, steps.get(matched + 1))
-            );
+            let instruction = hint(step, steps.get(matched + 1));
+            if output.human() {
+                output.step(matched + 1, steps.len(), step, instruction);
+            } else {
+                eprintln!(
+                    "Step {}/{}: {step}  {instruction}",
+                    matched + 1,
+                    steps.len()
+                );
+            }
             notified = Some(matched);
         }
         let left = limit.saturating_sub(start.elapsed());

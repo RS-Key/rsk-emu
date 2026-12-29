@@ -163,6 +163,20 @@ fn picoem_bootsel_replaces_the_device_on_the_same_export() {
         image.canonicalize().unwrap().to_str().unwrap(),
     ]);
     assert_eq!(key["bootloader"], false);
+    assert_eq!(
+        key["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|action| *action == "power-cycle")
+            .count(),
+        1
+    );
+    let restarted = app.ok(&["restart", "one"]);
+    assert_eq!(restarted["session"], key["session"]);
+    assert_eq!(restarted["export_port"], key["export_port"]);
+    assert_eq!(restarted["bootloader"], false);
+    assert_eq!(restarted["listening"], true);
     let lease = app.ok(&["claim", "one"]);
     app.fails(&["bootsel", "one"], "busy");
     app.ok(&["yield", "one", "--lease", lease["lease"].as_str().unwrap()]);
@@ -200,6 +214,39 @@ fn picoem_bootsel_replaces_the_device_on_the_same_export() {
         assert_eq!(row["export_port"], key["export_port"]);
         assert_eq!(row["listening"], true);
     }
+    app.ok(&["stop", "one"]);
+
+    let image = image.canonicalize().unwrap();
+    let elf = image.to_str().unwrap();
+    app.ok(&["create", "saved", "--backend", "picoem", "--image", elf]);
+    let mut changed = fs::read(&image).unwrap();
+    changed.push(0);
+    fs::write(app.0.path().join("other.elf"), changed).unwrap();
+    app.fails(
+        &["start", "saved", "--export-only", "--image", "other.elf"],
+        "incompatible store or build",
+    );
+    let reopened = app.ok(&["start", "saved", "--export-only", "--image", elf]);
+    assert_eq!(reopened["backend"], "picoem");
+    assert_eq!(reopened["listening"], true);
+    app.ok(&["stop", "saved"]);
+    app.ok(&["snapshot", "create", "saved", "copy"]);
+    app.fails(
+        &["create", "other", "--snapshot", "copy", "--image", elf],
+        "saved state already specifies its build",
+    );
+    let fork = app.ok(&[
+        "start",
+        "--snapshot",
+        "copy",
+        "--name",
+        "two",
+        "--export-only",
+        "--image",
+        elf,
+    ]);
+    assert_eq!(fork["backend"], "picoem");
+    app.ok(&["stop", "two"]);
 }
 
 #[test]
@@ -1027,9 +1074,8 @@ fn failed_snapshot_copy_keeps_the_current_key_available() {
         String::from_utf8_lossy(&out.stderr)
     );
     let before: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let base = fs::read_dir(&scratch)
-        .unwrap()
-        .map(|p| p.unwrap().path())
+    let base = scratch_entries(&scratch)
+        .into_iter()
         .find(|p| {
             p.file_name()
                 .unwrap()
@@ -1578,9 +1624,177 @@ fn damaged_build_can_be_removed_by_id_only_when_unused() {
     let clean = ["cache", "clean", &id, "--cache", "cache", "--apply"];
     lease.lock().unwrap();
     assert_eq!(app.ok(&clean)[0]["action"], "in-use");
+    // A concurrent test can fork while this lock is held. A duplicate
+    // descriptor in the child can outlive our close until exec.
+    lease.unlock().unwrap();
     drop(lease);
     assert_eq!(app.ok(&clean[..5])[0]["action"], "would-remove");
     assert!(path.exists());
     assert_eq!(app.ok(&clean)[0]["action"], "removed");
     assert!(!path.exists());
+}
+
+fn scratch_entries(root: &Path) -> Vec<std::path::PathBuf> {
+    let mut entries = vec![];
+    for item in fs::read_dir(root).unwrap() {
+        let item = item.unwrap();
+        if item.file_type().unwrap().is_dir() {
+            entries.extend(scratch_entries(&item.path()));
+            entries.push(item.path());
+        }
+    }
+    entries
+}
+
+#[test]
+fn startup_reaps_an_abandoned_temporary_store_but_keeps_live_sessions() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    let app = Labless::new();
+    let scratch = app.0.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let isolated = || {
+        let mut cmd = app.command();
+        cmd.env("TMPDIR", &scratch)
+            .env("TEMP", &scratch)
+            .env("TMP", &scratch);
+        cmd
+    };
+    let mut child = isolated()
+        .args(["serve", "--export-only", "--name", "one"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let first: Value = serde_json::from_str(&line).unwrap();
+    let stores = || {
+        scratch_entries(&scratch)
+            .into_iter()
+            .filter(|p| p.join(".build.json").is_file())
+            .collect::<Vec<_>>()
+    };
+    let live = stores();
+    assert_eq!(live.len(), 2, "expected workspace and initial state");
+    let other = app.capture(isolated(), &["start", "--name", "two", "--export-only"]);
+    assert!(other.status.success());
+    assert!(live.iter().all(|p| p.exists()));
+    assert_eq!(app.ok(&["status", "one"])["session"], first["session"]);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let retry = app.capture(isolated(), &["start", "--name", "one", "--export-only"]);
+    assert!(retry.status.success());
+    assert!(
+        live.iter().all(|p| !p.exists()),
+        "orphaned key data survived startup"
+    );
+    assert_eq!(stores().len(), 4);
+    app.ok(&["restore", "one"]);
+    app.ok(&["restore", "two"]);
+    app.ok(&["stop", "one"]);
+    app.ok(&["stop", "two"]);
+    assert!(stores().is_empty());
+}
+
+#[test]
+fn saved_profile_origin_is_local_to_the_original_generation() {
+    let app = Labless::new();
+    let home = app.0.path();
+    fs::write(
+        home.join("demo.toml"),
+        "version = 1\n[usb]\ninterfaces = ['fido']\n",
+    )
+    .unwrap();
+    let profile = app.ok(&["profile", "import", "demo.toml", "demo"]);
+    let key = app.ok(&["create", "one", "--profile", "@demo"]);
+    let directory = home.join("lib/devices").join(key["id"].as_str().unwrap());
+    let path = directory.join("profile.json");
+    assert!(path.is_file(), "missing creation profile for saved device");
+    let origin: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(origin["profile"], profile["id"]);
+    assert_eq!(origin["key"], key["generation"]);
+    let id = profile["id"].as_str().unwrap();
+    assert!(!key.to_string().contains(id));
+    app.ok(&["profile", "delete", "demo", "--yes"]);
+    let started = app.ok(&["start", "one", "--export-only"]);
+    assert!(!started.to_string().contains(id));
+    assert_eq!(started["build"]["interfaces"], serde_json::json!(["fido"]));
+    app.ok(&["stop", "one"]);
+    let snap = app.ok(&["snapshot", "create", "one", "original"]);
+    assert!(!snap.to_string().contains(id));
+    assert!(snap["hashes"]["profile.json"].is_null());
+    let restored = app.ok(&["restore", "one", "--snapshot", "original", "--yes"]);
+    assert_ne!(origin["key"], restored["device"]["generation"]);
+}
+
+#[test]
+fn cli_machine_output_and_command_specific_help() {
+    let app = Labless::new();
+    for args in [
+        &["list"][..],
+        &["--json", "list"],
+        &["list", "--json"],
+        &["profile", "list", "--json"],
+        &["snapshot", "--json", "list"],
+    ] {
+        let out = app.run(args);
+        assert!(
+            out.status.success(),
+            "{args:?} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, b"[]\n");
+    }
+    for (name, included, excluded) in [
+        ("reproduce", "--check-only", "--store"),
+        ("doctor", "--build", "--name"),
+        ("prepare", "--profile", "--restore"),
+        ("status", "--control", "--pin-file"),
+        ("enter-pin", "--pin-file", "--count"),
+        ("events", "--after", "--lease"),
+        ("button", "GESTURE", "--x"),
+        ("snapshot", "describe", "--duration"),
+        ("start", "--free-button", "--pin-file"),
+    ] {
+        let out = app.run(&[name, "--help"]);
+        let help = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            out.status.success()
+                && help.contains(included)
+                && help.contains("--json")
+                && !help.contains(excluded),
+            "{help}"
+        );
+    }
+    assert!(app.run(&["doctor"]).status.success());
+    assert!(serde_json::from_slice::<Value>(&app.run(&["doctor"]).stdout).is_ok());
+    let text = app.run(&["doctor", "--backend", "native"]);
+    assert!(text.stdout.starts_with(b"rsk-emu "));
+    assert_eq!(app.run(&["status", "--bogus"]).status.code(), Some(2));
+    assert_eq!(app.run(&["--json", "status"]).status.code(), Some(1));
+}
+
+#[test]
+fn explicit_json_and_pipes_share_the_owner_protocol() {
+    let app = Labless::new();
+    app.ok(&["create", "alice"]);
+    let status = app.ok(&["start", "alice", "--export-only", "--json"]);
+    let plain = app.run(&["status", "alice"]);
+    let explicit = app.run(&["--json", "status", "alice"]);
+    assert_eq!(plain.stdout, explicit.stdout);
+    assert_eq!(
+        status["session"],
+        serde_json::from_slice::<Value>(&plain.stdout).unwrap()["session"]
+    );
+    assert_eq!(app.ok(&["prompt", "--json", "alice"]), Value::Null);
+    assert!(app.ok(&["events", "alice", "--json"]).is_array());
+    assert!(app.ok(&["inspect", "--json", "alice"])["events"].is_array());
+    let failure = app.run(&["connect", "alice"]);
+    let json_failure = app.run(&["--json", "connect", "alice"]);
+    assert_eq!(failure.status.code(), Some(1));
+    assert_eq!(failure.stderr, json_failure.stderr);
+    assert!(failure.stdout.is_empty() && json_failure.stdout.is_empty());
+    assert_eq!(app.ok(&["stop", "alice", "--json"])["state"], "stopped");
 }

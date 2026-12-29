@@ -79,12 +79,106 @@ pub(super) struct Recording {
     pub closed: bool,
 }
 impl Recording {
-    pub fn show(&mut self, ctx: &egui::Context) -> Option<inspector::Inspector> {
+    pub fn from_path(ctx: &egui::Context, path: PathBuf) -> Self {
+        let mut dialog = Self {
+            file: path.display().to_string(),
+            ..Default::default()
+        };
+        dialog.read(ctx, path);
+        dialog
+    }
+
+    pub fn dropped(ctx: &egui::Context, files: &[egui::DroppedFile]) -> Self {
+        if let [file] = files
+            && let Some(path) = &file.path
+        {
+            return Self::from_path(ctx, path.clone());
+        }
+        Self {
+            error: "Choose one recording file or folder.".into(),
+            ..Default::default()
+        }
+    }
+
+    pub fn read(&mut self, ctx: &egui::Context, path: PathBuf) {
+        self.error.clear();
+        self.load = Some(Job::spawn(ctx, move || {
+            inspector::Inspector::from_report(&path)
+        }));
+    }
+
+    pub fn poll(&mut self) -> Option<inspector::Inspector> {
         if let Some(result) = Job::take(&mut self.load) {
             match result {
                 Ok(report) => return Some(report),
                 Err(e) => self.error = e.to_string(),
             }
+        }
+        None
+    }
+
+    pub fn busy(&self) -> bool {
+        self.load.is_some() || self.browse.is_some()
+    }
+
+    pub fn inline(&mut self, ui: &mut Ui, head: Rect) {
+        if let Some(result) = Job::take(&mut self.browse) {
+            match result {
+                Ok(Some(file)) => {
+                    self.read(ui.ctx(), PathBuf::from(&file));
+                    self.file = file;
+                }
+                Ok(None) => (),
+                Err(e) => self.error = e.to_string(),
+            }
+        }
+        let r = band(ui, 34.);
+        let mut slot = child(ui, "recording-path", head.union(r));
+        if self.busy() {
+            slot.disable();
+        }
+        let field = cell(r, 0., r.width() - 98.);
+        let response = input(
+            &mut slot,
+            field,
+            &mut self.file,
+            "Paste a path to a report folder, JSON file or ZIP archive",
+        );
+        let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        for (offset, name, kind) in [
+            (0., "Open file…", Kind::File),
+            (124., "Open folder…", Kind::Folder),
+        ] {
+            if button(
+                &mut slot,
+                cell(head, head.width() - 240. + offset, 116.),
+                name,
+                Icon::Folder,
+            )
+            .clicked()
+            {
+                self.browse = Some(browse(ui.ctx(), kind));
+            }
+        }
+        if self.file.is_empty() {
+            slot.disable();
+        }
+        if (control(&mut slot, tail(r, 90.), "Open", Icon::Arrow, PRIMARY).clicked() || enter)
+            && !self.busy()
+            && !self.file.is_empty()
+        {
+            self.read(ui.ctx(), PathBuf::from(&self.file));
+        }
+        if self.load.is_some() {
+            ui.label("Reading recording…");
+        } else if !self.error.is_empty() {
+            ui.colored_label(tone(ui, BAD), &self.error);
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> Option<inspector::Inspector> {
+        if let Some(report) = self.poll() {
+            return Some(report);
         }
         if let Some(result) = Job::take(&mut self.browse) {
             match result {
@@ -98,40 +192,42 @@ impl Recording {
             if modal_title(ui, "Open recording") {
                 self.closed = true;
             }
-            ui.label("Choose a report directory, JSON file or ZIP archive.");
-            ui.add_enabled_ui(self.load.is_none() && self.browse.is_none(), |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.file)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("Recording path"),
-                );
+            ui.add_enabled_ui(!self.busy(), |ui| {
+                ui.add_space(8.);
+                ui.label("Choose a report folder, JSON file or ZIP archive.");
+                let field = band(ui, 34.);
+                input(ui, field, &mut self.file, "Recording path");
                 if !self.error.is_empty() {
                     ui.colored_label(tone(ui, BAD), &self.error);
                 }
-                ui.horizontal(|ui| {
-                    for (name, kind) in [
-                        ("Choose file…", Kind::File),
-                        ("Choose folder…", Kind::Folder),
-                    ] {
-                        if ui.button(name).clicked() {
-                            self.browse = Some(browse(ctx, kind));
-                        }
+                ui.add_space(8.);
+                let actions = band(ui, 36.);
+                for (offset, name, kind) in [
+                    (0., "Choose file…", Kind::File),
+                    (128., "Choose folder…", Kind::Folder),
+                ] {
+                    if button(ui, cell(actions, offset, 120.), name, Icon::None).clicked() {
+                        self.browse = Some(browse(ctx, kind));
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_enabled(!self.file.is_empty(), egui::Button::new("Open"))
-                            .clicked()
-                        {
-                            let path = PathBuf::from(&self.file);
-                            self.load = Some(Job::spawn(ctx, move || {
-                                inspector::Inspector::from_report(&path)
-                            }));
-                        }
-                        if ui.button("Cancel").clicked() {
-                            self.closed = true;
-                        }
-                    });
-                });
+                }
+                if button(
+                    ui,
+                    cell(actions, actions.width() - 172., 80.),
+                    "Cancel",
+                    Icon::None,
+                )
+                .clicked()
+                {
+                    self.closed = true;
+                }
+                let open = tail(actions, 84.);
+                let mut launch = child(ui, "open", open);
+                if self.file.is_empty() {
+                    launch.disable();
+                }
+                if control(&mut launch, open, "Open", Icon::None, PRIMARY).clicked() {
+                    self.read(ctx, PathBuf::from(&self.file));
+                }
             });
             if self.load.is_some() {
                 ui.label("Reading recording…");

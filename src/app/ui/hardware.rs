@@ -4,10 +4,17 @@
 use super::*;
 
 pub(super) const BOARDS: [(&str, &str); 3] = [
-    ("RP2350-One", "default"),
-    ("Touch LCD 2.8″", profile::DISPLAY),
-    ("Touch LCD 2.8″ v2 (Picoem)", profile::DISPLAY_V2),
+    ("RP2350 Button only", "default"),
+    ("Touch", profile::DISPLAY),
+    ("Touch V2", profile::DISPLAY_V2),
 ];
+pub(super) fn board_name(board: &str) -> &str {
+    BOARDS
+        .iter()
+        .find(|(_, id)| *id == board)
+        .map_or(board, |(name, _)| name)
+}
+
 pub(super) const INTERFACES: [(&str, &str); 3] =
     [("fido", "FIDO HID"), ("ccid", "CCID"), ("otp", "OTP HID")];
 
@@ -103,7 +110,10 @@ pub(super) fn show(ui: &mut egui::Ui, data: &mut Value) {
     ui.horizontal_wrapped(|ui| {
         editor::column(ui, 176., egui::Label::new("Board"));
         for (name, value) in BOARDS {
-            ui.selectable_value(&mut board, value.into(), name);
+            let option = ui.selectable_value(&mut board, value.into(), name);
+            if value == profile::DISPLAY_V2 {
+                option.on_hover_text("Requires Picoem");
+            }
         }
     });
     if board != previous {

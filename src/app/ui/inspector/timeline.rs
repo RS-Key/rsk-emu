@@ -341,7 +341,8 @@ impl Inspector {
                     self.latest();
                 }
             }
-            ui.menu_button("Navigate", |ui| {
+            let navigate = ui.button("Navigate");
+            style::menu(&navigate).show(|ui| {
                 ui.set_width(460.);
                 let source = band(ui, 42.);
                 label(ui, inset(source, 10.), "Event source", small(), INK);
