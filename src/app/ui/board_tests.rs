@@ -4,6 +4,31 @@
 use super::*;
 
 #[test]
+fn the_front_of_the_display_follows_the_drag() {
+    let lcd = egui::ColorImage::filled([8, 8], Color32::from_rgb(255, 0, 255));
+    let center = |drag| {
+        let model = Model::get(Kind::Display);
+        let frame = model.render([320, 420], orbit_delta(drag, 420.), Some(&lcd));
+        let mut sum = Vec2::ZERO;
+        let mut count = 0;
+        for (i, p) in frame.pixels.iter().enumerate() {
+            if p.r() > 160 && p.b() > 160 && p.g() < 60 {
+                sum += vec2((i % 320) as f32, (i / 320) as f32);
+                count += 1;
+            }
+        }
+        assert!(count > 1000);
+        sum / count as f32
+    };
+    let [right, down] = [vec2(32., 0.), vec2(0., 32.)];
+    assert!(
+        center(right).x > center(-right).x,
+        "horizontal drag reversed"
+    );
+    assert!(center(down).y > center(-down).y, "vertical drag reversed");
+}
+
+#[test]
 fn inertia_preserves_flick_distance_and_stops_on_lock_or_stall() {
     let spin = || Board {
         spin: vec2(16., -8.),

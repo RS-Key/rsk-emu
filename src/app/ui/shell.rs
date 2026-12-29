@@ -4,8 +4,13 @@
 use super::*;
 use egui::{Color32, Key, Pos2};
 
-const NAV: f32 = 68.;
-const FOOT: f32 = 36.;
+#[cfg(not(target_arch = "wasm32"))]
+const VERSION: &str = concat!("RS-Key  ·  ", env!("RSK_RELEASE_VERSION"));
+#[cfg(target_arch = "wasm32")]
+const VERSION: &str = "RS-Key  ·  WebAssembly";
+
+pub(super) const NAV: f32 = 68.;
+pub(super) const FOOT: f32 = 36.;
 pub(super) fn tapped(ctx: &egui::Context, key: Key) -> bool {
     ctx.input(|i|i.events.iter().any(|e|matches!(e,egui::Event::Key{key:k,pressed:true,repeat:false,modifiers,..} if *k==key && modifiers.is_none())))
 }
@@ -18,7 +23,7 @@ pub(super) fn engine(data: &Value) -> Icon {
     }
 }
 
-fn action(ui: &mut Ui, r: Rect, name: &str, glyph: Icon, active: bool) -> bool {
+pub(super) fn action(ui: &mut Ui, r: Rect, name: &str, glyph: Icon, active: bool) -> bool {
     let res = click(ui, r, name, name).on_disabled_hover_text("Start a key to use this view");
     let t = motion(ui, res.id, active || res.hovered());
     if t > 0. {
@@ -66,9 +71,11 @@ impl Desktop {
         let Some(d) = self.devices.get_mut(&path) else {
             return;
         };
+        #[cfg(not(target_arch = "wasm32"))]
         if view == View::Timeline {
             d.clear_frame();
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if !matches!(self.page, Page::Key(_))
             || self.prefs.view == View::Timeline && view != View::Timeline
         {
@@ -118,7 +125,10 @@ impl Desktop {
         }
         let live = matches!(self.page, Page::Key(_));
         let running = self.running().is_some();
+        #[cfg(not(target_arch = "wasm32"))]
         let report = matches!(self.page, Page::Report);
+        #[cfg(target_arch = "wasm32")]
+        let report = false;
         let shortcuts = self.shortcuts(ui.ctx());
         let ctx = ui.ctx().clone();
         let keys = |key| shortcuts && tapped(&ctx, key);
@@ -160,6 +170,17 @@ impl Desktop {
             inset(row(r, 16., 35.), if r.width() > 1100. { 30. } else { 16. }),
             310.,
         );
+        #[cfg(target_arch = "wasm32")]
+        if action(
+            ui,
+            cell(tools, 0., 94.),
+            self.demo_label(),
+            Icon::Test,
+            false,
+        ) {
+            self.demo();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if (action(ui, cell(tools, 0., 94.), "Profiles", Icon::Profiles, false) || keys(Key::P))
             && !self.draft.busy()
         {
@@ -194,11 +215,13 @@ impl Desktop {
         self.save_settings();
     }
     pub(super) fn shortcuts(&self, ctx: &egui::Context) -> bool {
-        self.prefs.shortcuts
+        #[cfg(not(target_arch = "wasm32"))]
+        let blocked = self.profiles.is_some() || self.connection.open || self.opening.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let blocked = false;
+        !blocked
+            && self.prefs.shortcuts
             && self.settings.is_none()
-            && self.profiles.is_none()
-            && !self.connection.open
-            && self.opening.is_none()
             && !ctx.wants_keyboard_input()
             && !ctx.is_popup_open()
             && ctx.input(|i| i.focused)
@@ -252,6 +275,7 @@ impl Desktop {
                     self.page = Page::Library;
                     ui.close();
                 }
+                #[cfg(not(target_arch = "wasm32"))]
                 if running && ui.button("Open recording…").clicked() {
                     self.opening = Some(Default::default());
                     ui.close();
@@ -274,28 +298,39 @@ impl Desktop {
                 self.select(waiting[next].clone());
             }
         }
-        let usb = cell(bar, 278., 180.);
-        let name = if self.checking.is_some() {
-            "Checking USB client…"
-        } else if self.doctor["host"] == true {
-            "USB client available"
-        } else {
-            "USB client unavailable"
-        };
-        let res = click(ui, usb, "diagnostics", "USB/IP diagnostics");
-        icon(ui, usb.left_center() + vec2(7., 0.), Icon::Usb, SUB);
+        #[cfg(target_arch = "wasm32")]
         label(
             ui,
-            rest(usb, 22.),
-            name,
+            rest(bar, 278.),
+            "Test keys only · Unencrypted browser storage",
             small(),
-            if res.hovered() { BLUE } else { SUB },
+            MUTED,
         );
-        if res.has_focus() {
-            outline(ui, usb, BLUE);
-        }
-        if res.on_hover_text("Check USB client").clicked() {
-            self.check_usb(ui.ctx());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let usb = cell(bar, 278., 180.);
+            let name = if self.checking.is_some() {
+                "Checking USB client…"
+            } else if self.doctor["host"] == true {
+                "USB client available"
+            } else {
+                "USB client unavailable"
+            };
+            let res = click(ui, usb, "diagnostics", "USB/IP diagnostics");
+            icon(ui, usb.left_center() + vec2(7., 0.), Icon::Usb, SUB);
+            label(
+                ui,
+                rest(usb, 22.),
+                name,
+                small(),
+                if res.hovered() { BLUE } else { SUB },
+            );
+            if res.has_focus() {
+                outline(ui, usb, BLUE);
+            }
+            if res.on_hover_text("Check USB client").clicked() {
+                self.check_usb(ui.ctx());
+            }
         }
         let right = tail(bar, 396.);
         let theme = cell(right, 262., 32.);
@@ -317,12 +352,7 @@ impl Desktop {
             self.toggle_theme(ui.ctx());
         }
         let about = cell(right, 0., 248.);
-        style::right(
-            ui,
-            about,
-            concat!("RS-Key  ·  ", env!("RSK_RELEASE_VERSION")),
-            MUTED,
-        );
+        style::right(ui, about, VERSION, MUTED);
         let short = tail(right, 90.);
         let res = click(ui, short, "shortcuts", "Shortcuts");
         icon(ui, short.left_center() + vec2(8., 0.), Icon::Keyboard, SUB);
@@ -344,6 +374,7 @@ impl Desktop {
                 ("Space", "Confirm waiting button"),
                 ("R", "Rotate or lock"),
                 ("N", "New key"),
+                #[cfg(not(target_arch = "wasm32"))]
                 ("P", "Profiles"),
                 (",", "Settings"),
                 ("T", "Switch theme"),
@@ -353,6 +384,7 @@ impl Desktop {
                     ui.label(name);
                 });
             }
+            #[cfg(not(target_arch = "wasm32"))]
             ui.weak("Closing the window leaves keys running.");
         });
     }

@@ -19,6 +19,50 @@ desktop app or let a test answer the request.
 > can use its credentials. Disconnect physical keys before running tests
 > that pick the first device they find.
 
+## Run the desktop UI in a browser
+
+Download the **rsk-emu-web-desktop** artifact from a successful Linux
+[check run](https://github.com/RS-Key/rsk-emu/actions/workflows/check.yml).
+Extract the archive, run `python3 -m http.server --bind 127.0.0.1 8000`
+in that directory and open [localhost:8000](http://localhost:8000/).
+The page needs HTTPS or localhost, WebGL and Web Locks. Serve WASM files
+as `application/wasm`. The UI and virtual key run in the browser.
+
+1. Choose **RP2350-One**, **Token2 Pico** or **Touch LCD**. Picoem fetches
+   the latest compatible stable UF2 from the [web flasher](https://flash.rskey.dev/)
+   when you create the key. For a local display image, select **Change**.
+   On button boards you can also select **Native** to run the built-in applet.
+2. Select **New virtual key**, give it a name and select **Start key**.
+   Enable **Keep in library** before starting to retain the key across reloads.
+3. Use **Focus** to interact with the board, **Workbench** to inspect
+   requests and **Timeline** to review events from this session.
+4. Open **Demo** and choose **Register passkey**. Press **BOOT** on a
+   button board. On Touch LCD, finish initial setup and tap **Save**.
+   Choose **Sign in with a passkey** and confirm again. The demo checks
+   the signature against the public key from registration.
+
+**Focus** shows the running firmware. The worker verifies the size and
+SHA-256 against the release catalogue. If a release has no Token2 image,
+the virtual Token2 uses the standard button image. If the service is
+unreachable, the emulator reports the fallback to Native for buttons
+or the bundled UF2 for Touch LCD. Saved keys reopen with their original
+firmware. Create a new key to try a more recent release.
+
+On a phone, tap **New key** and then **Key name** to open the on-screen
+keyboard. Scroll down in **Focus** for key controls. Pan across the wider
+**Workbench** and **Timeline** views to reach their other panels.
+
+**Use disposable test accounts.** The browser stores saved keys unencrypted
+in IndexedDB. Clearing site data removes them. Temporary keys disappear
+when stopped or when the page closes. One tab manages one active key.
+The WebAuthn demo handles requests on this page only. Its test accounts
+and public keys stay in local storage for this origin.
+
+Use the installed application for USB/IP, PC/SC, the Control API,
+profiles, snapshots, recordings and host-side tests.
+
+For a source build, see [browser builds](CONTRIBUTING.md#build-the-browser-desktop).
+
 ## Get started
 
 Open the [WebAuthn Playground](https://demo.rskey.dev/) and select the

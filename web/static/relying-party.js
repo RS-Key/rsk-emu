@@ -48,11 +48,11 @@ function rawSignature(der) {
   return out;
 }
 
-export async function register(name, { passkey, pin, signal }) {
+export async function register(name, { passkey, pin, signal, credentials = navigator.credentials }) {
   const challenge = crypto.getRandomValues(new Uint8Array(32));
   const list = accounts();
   const user = crypto.getRandomValues(new Uint8Array(16));
-  const made = await navigator.credentials.create({
+  const made = await credentials.create({
     signal,
     publicKey: {
       challenge,
@@ -75,10 +75,10 @@ export async function register(name, { passkey, pin, signal }) {
   keep([...list, { name, id: hex(made.rawId), user: hex(user), publicKey, passkey }]);
 }
 
-export async function signIn({ passkey, pin, signal }) {
+export async function signIn({ passkey, pin, signal, credentials = navigator.credentials }) {
   const challenge = crypto.getRandomValues(new Uint8Array(32));
   const list = accounts();
-  const given = await navigator.credentials.get({
+  const given = await credentials.get({
     signal,
     publicKey: {
       challenge,

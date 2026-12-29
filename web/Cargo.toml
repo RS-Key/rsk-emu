@@ -24,6 +24,34 @@ minicbor = { version = "2.3", features = ["std"] }
 # version must equal the wasm-bindgen CLI used for the page.
 wasm-bindgen = "=0.2.129"
 
+rsk-store = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef", optional = true }
+rsk-sdk = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef", optional = true }
+rsk-ui = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef", optional = true }
+rsk-led = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef", optional = true }
+rsk-fs = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef", optional = true }
+sequential-storage = { version = "=8.0.0", features = ["_test"], optional = true }
+embedded-storage-async = { version = "0.4", optional = true }
+embassy-futures = { git = "https://github.com/embassy-rs/embassy", branch = "main", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+anyhow = { version = "1", optional = true }
+base64 = { version = "0.22", optional = true }
+eframe = { version = "0.32.3", default-features = false, features = ["default_fonts", "glow"], optional = true }
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+web-time = { version = "1", optional = true }
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"], optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+
+[features]
+desktop = [
+    "dep:anyhow", "dep:base64", "dep:eframe", "dep:zip", "dep:serde_json", "dep:serde", "dep:web-time", "dep:web-sys",
+    "dep:wasm-bindgen-futures", "dep:rsk-store", "dep:rsk-fs", "dep:rsk-sdk",
+    "dep:rsk-led", "dep:rsk-ui", "dep:sequential-storage", "dep:embedded-storage-async",
+    "dep:embassy-futures",
+]
+
 [workspace]
 
 [profile.dev]
@@ -42,3 +70,7 @@ panic = "abort"
 crypto-bigint = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef" }
 p256 = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef" }
 p384 = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef" }
+sequential-storage = { git = "https://github.com/RS-Key/RS-Key", rev = "529e4d18d10d6591201fdccc594b90f31d1f42ef" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(native_worker)'] }

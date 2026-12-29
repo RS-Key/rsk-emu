@@ -367,14 +367,24 @@ pub(super) fn link(ui: &mut Ui, r: Rect, name: &str) -> bool {
     res.clicked()
 }
 pub(super) fn input(ui: &mut Ui, r: Rect, text: &mut String, hint: &str) -> Response {
-    ui.place(
+    let response = ui.place(
         r,
         TextEdit::singleline(text)
             .hint_text(hint)
             .min_size(r.size())
             .desired_width(r.width() - 16.)
             .margin(egui::Margin::symmetric(8, 7)),
-    )
+    );
+    #[cfg(target_arch = "wasm32")]
+    super::browser::text_field(&response);
+    response
+}
+pub(super) fn dialog_width(ctx: &Context, width: f32) -> f32 {
+    if cfg!(target_arch = "wasm32") {
+        width.min((ctx.screen_rect().width() - 60.).max(236.))
+    } else {
+        width
+    }
 }
 pub(super) fn dialog(ctx: &Context, id: impl std::hash::Hash) -> Modal {
     Modal::new(Id::new(id))

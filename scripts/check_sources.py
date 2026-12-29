@@ -46,7 +46,7 @@ def check(web, local):
     picoem = ref["rp2350-emu"]["rev"]
     deps = read(manifest)
     direct = deps["dependencies"] if web else ref
-    forks = FORKS - {"sequential-storage"} if web else FORKS
+    forks = FORKS
     if set(deps["patch"]["crates-io"]) != forks:
         raise SystemExit(f"{manifest} does not patch the expected forks")
     direct = {k for k, v in direct.items() if isinstance(v, dict) and v.get("git") == UPSTREAM}
@@ -55,6 +55,8 @@ def check(web, local):
               subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip())
     cmd = ["cargo", "metadata", "--locked", "--format-version", "1",
            "--filter-platform", target, "--manifest-path", str(manifest)]
+    if web:
+        cmd.extend(["--features", "desktop"])
     if local:
         cmd.extend(["--config", config])
     graph = json.loads(subprocess.check_output(cmd, cwd=ROOT))

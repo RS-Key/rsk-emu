@@ -157,7 +157,8 @@ function signed(client, a) {
 export function install(key, choose) {
   const native = navigator.credentials;
   const passOn = (name) => native[name].bind(native);
-  const original = { create: passOn("create"), get: passOn("get") };
+  const supported = !!(native?.create && native.get);
+  const original = supported ? { create: passOn("create"), get: passOn("get") } : null;
   let busy = false;
   let nextId = 1;
 
@@ -191,7 +192,8 @@ export function install(key, choose) {
 
   async function create(options = {}) {
     const o = options.publicKey;
-    if (!o) return original.create(options);
+    if (!o && original) return original.create(options);
+    if (!o) throw new TypeError("Expected a public key request");
     const user = {
       id: bytes(o.user.id, "user.id"),
       name: String(o.user.name),
@@ -230,7 +232,8 @@ export function install(key, choose) {
 
   async function get(options = {}) {
     const o = options.publicKey;
-    if (!o) return original.get(options);
+    if (!o && original) return original.get(options);
+    if (!o) throw new TypeError("Expected a public key request");
     if (options.mediation === "silent") return null;
     if (options.mediation === "conditional") {
       throw new DOMException("This page has no passkey autofill.", "NotSupportedError");
@@ -255,6 +258,8 @@ export function install(key, choose) {
     return signed(client, assertions[pick]);
   }
 
+  // Embedded WebKit can lack a CredentialsContainer. Keep the demo local.
+  if (!supported) return { create, get };
   Object.defineProperties(native, {
     create: { value: create, configurable: true },
     get: { value: get, configurable: true },
@@ -265,4 +270,5 @@ export function install(key, choose) {
     isUserVerifyingPlatformAuthenticatorAvailable: no,
     isConditionalMediationAvailable: no,
   });
+  return native;
 }

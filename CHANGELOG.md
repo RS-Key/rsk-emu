@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+- Build the desktop GUI for the browser with `cargo emu web-desktop`.
+  Run Focus, Workbench and Timeline with a Native button key or Picoem
+  display UF2. Saved keys stay in the browser's local library.
+- Load the latest compatible stable UF2 for new browser keys through
+  the web flasher. Keep the original firmware when reopening saved keys.
+  Use **Demo** to register a passkey and verify a sign-in on either backend.
+- Make the 3D board follow vertical drags and flicks.
+- Fit Focus and key creation to phone screens. Tap a text field to
+  request the on-screen keyboard.
+
 ## [0.1.0]
 
 ### Emulator

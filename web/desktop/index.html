@@ -1,0 +1,61 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (C) 2026 RS-Key contributors -->
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RS-Key Emulator</title>
+<link rel="icon" href="icon.svg">
+<style>
+  :root { color-scheme: dark; font: 16px system-ui; background: #1b1c1c; }
+  body { margin: 0; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
+  body > input[type=text] { font-size: 16px; pointer-events: none; }
+  #status { position:fixed; top:0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  #notice { position: fixed; inset: 45% 10% auto; padding: 24px; background: #242525; text-align: center; }
+  dialog { border: 1px solid #444745; border-radius: 12px; background: #242525; padding: 28px; }
+  dialog::backdrop { background: #0008; }
+  h2 { margin: 0 0 20px; font-size: 19px; }
+  form, #choices { display: grid; gap: 12px; }
+  button { font: inherit; padding: 10px; border-radius: 6px; border: 1px solid #444745; }
+  button { cursor: pointer; }
+  #demo { width: min(340px, 100vw - 80px); padding: 22px; color: #e8e9e9; }
+  #demo header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  #demo h2 { margin: 0; font-size: 21px; }
+  #demo-key { color: #94bfdd; overflow-wrap: anywhere; }
+  #demo p { font-size: 14px; line-height: 1.5; margin: 10px 0 16px; }
+  #demo input, #demo button { font: inherit; background: #303232; color: inherit; border: 1px solid #525656; border-radius: 7px; padding: 10px; min-width: 0; }
+  #demo input { background: #1b1c1c; min-height: 44px; box-sizing: border-box; }
+  #demo label, #demo small { font-size: 13px; color: #bcc1c0; }
+  #demo #register { background: #94bfdd; color: #121b22; font-weight: 600; }
+  #demo button:disabled { opacity: .5; cursor: default; }
+  #demo header button { border: none; background: none; font-size: 22px; line-height: 1; }
+  #result, #firmware-name { overflow-wrap: anywhere; }
+  #download { width: min(320px, 100vw - 96px); }
+  #download progress { width: 100%; accent-color: #94bfdd; margin: 12px 0; }
+</style>
+<canvas id="screen" aria-label="RS-Key Emulator"></canvas>
+<div id="status" role="status"></div>
+<div id="notice" role="status">Loading RS-Key Emulator…</div>
+<dialog id="demo" aria-labelledby="demo-title">
+  <header><h2 id="demo-title">WebAuthn demo</h2><button aria-label="Close" id="close-demo" type="button">×</button></header>
+  <p id="demo-key"></p>
+  <form id="account">
+    <label for="name">Test account</label>
+    <input id="name" value="alice" maxlength="48" autocomplete="off" spellcheck="false">
+    <button id="register" type="submit">Register passkey</button>
+    <button id="signin" type="submit">Sign in with a passkey</button>
+  </form>
+  <p id="result" role="status"></p>
+  <small>Test data only. This demo runs in your browser.</small>
+</dialog>
+<dialog id="download" aria-labelledby="download-title">
+  <h2 id="download-title">Loading firmware</h2>
+  <div id="firmware-name" role="status"></div>
+  <progress id="progress" max="1"></progress>
+  <form method="dialog"><button>Cancel</button></form>
+</dialog>
+<dialog id="choose"><form method="dialog"><h2>Choose an account</h2><div id="choices"></div><button>Cancel</button></form></dialog>
+<input id="file" type="file" accept=".uf2" hidden>
+<script type="module" src="desktop.js"></script>
+</html>

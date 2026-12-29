@@ -70,7 +70,7 @@ pub struct FlashFile {
     path: Option<Rc<PathBuf>>,
 }
 
-#[cfg(not(native_worker))]
+#[cfg(not(any(native_worker, target_arch = "wasm32")))]
 pub(crate) fn check_image(path: &std::path::Path) -> io::Result<()> {
     use std::io::Read;
     let mut file = fs::File::open(path)?;
@@ -179,20 +179,43 @@ impl NorFlash for FlashFile {
 impl MultiwriteNorFlash for FlashFile {}
 
 /// Build the store over a fresh mount of `path`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn open(
     path: Option<PathBuf>,
     power_cut_after: Option<u32>,
     serial: &[u8; 8],
 ) -> io::Result<EmuStore> {
-    use rsk_fs::Storage;
     let flash = FlashFile::open(path, power_cut_after)?;
+    let mut epoch = [0; 16];
+    crate::rng::os_entropy(&mut epoch)?;
+    Ok(mount(flash, serial, epoch))
+}
+
+#[cfg(target_arch = "wasm32")]
+impl FlashFile {
+    pub fn restore(bytes: Option<Vec<u8>>) -> Result<Self, String> {
+        let flash = Self::open(None, None).map_err(|e| e.to_string())?;
+        if let Some(bytes) = bytes {
+            let mut raw = flash.flash.borrow_mut();
+            if raw.as_bytes().len() != bytes.len() {
+                return Err("invalid native flash size".into());
+            }
+            raw.as_bytes_mut().copy_from_slice(&bytes);
+        }
+        Ok(flash)
+    }
+    pub fn bytes(&self) -> Vec<u8> {
+        self.flash.borrow().as_bytes().to_vec()
+    }
+}
+
+pub fn mount(flash: FlashFile, serial: &[u8; 8], epoch: [u8; 16]) -> EmuStore {
+    use rsk_fs::Storage;
     let source =
         rsk_store::authenticated::KeySource::new(rsk_crypto::sha256(serial), blank_root, false);
     let mut storage = EmuStore::new_unmounted(flash, MAIN_RANGE, COUNTER_RANGE, source, main_cache);
-    let mut epoch = [0; 16];
-    crate::rng::os_entropy(&mut epoch)?;
     let _recovery_required = storage.boot(epoch).is_err();
-    Ok(storage)
+    storage
 }
 
 fn blank_root(_: &mut [u8; 32]) -> rsk_store::authenticated::RootRead {

@@ -157,3 +157,15 @@ test("a request that is not for a public key goes to the browser", async () => {
   assert.deepEqual(native, [{ password: true }]);
   assert.equal(sent.length, 0);
 });
+
+test("the WebKit demo can use the virtual key without a native credentials API", async () => {
+  delete navigator.credentials;
+  const adapter = install({
+    call: async () => ({ assertions: [assertion("alice", 7)] }),
+    cancel: assert.fail,
+  }, assert.fail);
+  const given = await adapter.get({ publicKey: { challenge: new Uint8Array(32) } });
+  assert.equal(given.id, b64url(new Uint8Array([7])));
+  assert.equal(navigator.credentials, undefined);
+  await assert.rejects(adapter.get({}), TypeError);
+});

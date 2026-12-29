@@ -123,40 +123,11 @@ impl Browser {
             .flatten()
             .filter(|v| self.source.as_ref().is_none_or(|id| v["source_id"] == *id))
             .collect::<Vec<_>>();
-        egui::ScrollArea::vertical()
-            .id_salt("library list")
-            .max_height(ui.available_height() * 0.43)
-            .show(ui, |ui| {
-                if rows.is_empty() {
-                    ui.weak("No entries yet");
-                }
-                egui::Grid::new("entries")
-                    .num_columns(4)
-                    .spacing([20., 10.])
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for v in &rows {
-                            let name = v["name"].as_str().unwrap_or_default();
-                            let selected = self.selected == name || v["id"] == self.selected;
-                            if ui.selectable_label(selected, name).clicked() {
-                                self.selected = v["id"].as_str().unwrap_or(name).into();
-                                self.confirm = false;
-                                self.name.clear();
-                            }
-                            ui.label(if v["process"] == true {
-                                State::from_status(v).caption().0
-                            } else if self.tab == 0 {
-                                sidebar::idle(v).0
-                            } else {
-                                "Saved"
-                            });
-                            ui.label(v["backend"].as_str().unwrap_or_default());
-                            ui.monospace(v["board"].as_str().unwrap_or_default());
-                            ui.end_row();
-                        }
-                    });
-            });
-        ui.separator();
+        if let Some(id) = entries::list(ui, &rows, &self.selected, self.tab == 0) {
+            self.selected = id;
+            self.confirm = false;
+            self.name.clear();
+        }
         let entry = rows
             .into_iter()
             .find(|r| r["name"] == self.selected || r["id"] == self.selected)

@@ -2,15 +2,19 @@
 // Copyright (C) 2026 RS-Key contributors
 
 use super::*;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::Write;
 
+#[cfg(not(target_arch = "wasm32"))]
 const SELECTION: &str = "selected-device";
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct Discovery {
     pub paths: Vec<PathBuf>,
     pub saved: Result<Value>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn discover() -> Result<Discovery> {
     Ok(Discovery {
         paths: endpoints()?,
@@ -18,6 +22,7 @@ pub(super) fn discover() -> Result<Discovery> {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remember(root: &Path, id: &str) -> Result<()> {
     ensure!(library::object_id(id), "invalid device ID");
     store::private(root)?;
@@ -27,6 +32,7 @@ pub(super) fn remember(root: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn previous(root: &Path) -> Option<String> {
     let path = root.join(SELECTION);
     let meta = path.symlink_metadata().ok()?;
@@ -145,6 +151,7 @@ impl Desktop {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn update_saved(&mut self, rows: Value) {
         if let Some(id) = self.resume.take()
             && matches!(self.page, Page::Focus)
@@ -168,6 +175,7 @@ impl Desktop {
 
     // Discovery and the first status replies arrive on separate frames. Give
     // the remembered key a chance to answer before picking another key.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn sync_running(&mut self) -> bool {
         let focus = matches!(self.page, Page::Focus);
         match &self.page {

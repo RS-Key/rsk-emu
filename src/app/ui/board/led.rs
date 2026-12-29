@@ -153,7 +153,7 @@ impl Preview {
             return;
         };
         let modal = dialog(ctx, "led").show(ctx, |ui| {
-            ui.set_width(796.);
+            ui.set_width(dialog_width(ctx, 796.));
             if modal_title(ui, "Board LED") {
                 self.editing = None;
                 return;
@@ -161,12 +161,15 @@ impl Preview {
             ui.add_space(12.);
             let area = band(ui, 416.);
             let stage = cell(area, 0., 282.);
-            dots(ui, stage, true);
-            vertical(ui, stage);
-            let mut settings = child(ui, "preview", rest(area, 310.));
+            let preview = area.width() >= 700.;
+            let mut settings = child(ui, "preview", if preview { rest(area, 310.) } else { area });
             let header = band(&mut settings, 40.);
-            label(&settings, cell(header, 0., 330.), name, strong(15.), INK);
-            right(&settings, header, "Per-key preview", SUB);
+            if preview {
+                label(&settings, cell(header, 0., 330.), name, strong(15.), INK);
+                right(&settings, header, "Per-key preview", SUB);
+            } else {
+                label(&settings, header, name, strong(15.), INK);
+            }
             let a = band(&mut settings, 44.);
             tabs(
                 &mut settings,
@@ -181,16 +184,20 @@ impl Preview {
             );
             self.controls(&mut settings, index, pico);
             self.editing = Some(index);
-            let object = miniature(ui, inset(row(stage, 38., 306.), 18.), false, pico, None);
-            let (_, led, _) = button_points(object, pico);
-            self.draw(ui, led, 0.035 * object.width(), index, pico);
-            ui.painter().text(
-                footer(stage, 54.).center(),
-                egui::Align2::CENTER_CENTER,
-                face(false, pico).1,
-                mono(),
-                tone(ui, SUB),
-            );
+            if preview {
+                dots(ui, stage, true);
+                vertical(ui, stage);
+                let object = miniature(ui, inset(row(stage, 38., 306.), 18.), false, pico, None);
+                let (_, led, _) = button_points(object, pico);
+                self.draw(ui, led, 0.035 * object.width(), index, pico);
+                ui.painter().text(
+                    footer(stage, 54.).center(),
+                    egui::Align2::CENTER_CENTER,
+                    face(false, pico).1,
+                    mono(),
+                    tone(ui, SUB),
+                );
+            }
             ui.add_space(8.);
             ui.separator();
             let r = band(ui, 36.);

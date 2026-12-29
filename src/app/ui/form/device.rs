@@ -93,105 +93,19 @@ impl Draft {
         if !self.profile.is_empty() {
             ui.weak("Use a new name to apply an updated profile. Saved keys keep their state.");
         }
-        let board = band(ui, if small_window { 24. } else { 37. });
-        label(ui, board, "Board", body(), INK);
         let fixed = !self.profile.is_empty() || !self.restore.is_empty();
         let unknown = fixed && self.preview.is_none();
         let lcd = self.display();
         let selected = self.pico.unwrap_or(default_pico);
-        let cards = band(ui, if small_window { 84. } else { 134. });
-        let w = (cards.width() - 16.) / 3.;
-        for (i, (kind, name, hint)) in board::CHOICES.into_iter().enumerate() {
+        if let Some(kind) = draft::cards(ui, small_window, fixed, unknown, lcd, selected) {
             let display = kind == board::Kind::Display;
             let pico = kind == board::Kind::Pico;
-            let a = cell(cards, i as f32 * (w + 8.), w);
-            let active = !unknown && display == lcd && (display || pico == selected);
-            let allowed = !fixed || (!unknown && !lcd && !display);
-            let mut action = child(ui, name, a);
-            if !allowed {
-                action.disable();
+            if display != lcd {
+                self.key.board = display.then(|| "display".into());
+                self.preview = None;
+                self.reset_build();
             }
-            let res = click(&mut action, a, name, name);
-            ui.painter().rect_filled(
-                a,
-                8,
-                tone(
-                    ui,
-                    if active {
-                        PICK
-                    } else if res.hovered() {
-                        HEAD
-                    } else {
-                        BG
-                    },
-                ),
-            );
-            outline(
-                ui,
-                a,
-                if active || res.has_focus() {
-                    BLUE
-                } else {
-                    LINE
-                },
-            );
-            let dot = a.min + vec2(15., 15.);
-            ui.painter().circle_stroke(
-                dot,
-                5.,
-                egui::Stroke::new(1_f32, tone(ui, if active { BLUE } else { MUTED })),
-            );
-            if active {
-                ui.painter().circle_filled(dot, 3., tone(ui, BLUE));
-            }
-            if small_window {
-                board::miniature(
-                    ui,
-                    cell(a, 23., 32.).shrink2(vec2(0., 10.)),
-                    display,
-                    pico,
-                    None,
-                );
-                label(
-                    ui,
-                    rest(row(a, 18., 24.), 60.),
-                    name,
-                    egui::FontId::proportional(11.5),
-                    INK,
-                );
-                label(
-                    ui,
-                    rest(row(a, 43., 21.), 60.),
-                    hint,
-                    egui::FontId::proportional(11.),
-                    SUB,
-                );
-            } else {
-                board::miniature(ui, inset(row(a, 10., 68.), 22.), display, pico, None);
-                for (text, y, color) in [(name, 94., INK), (hint, 116., SUB)] {
-                    ui.painter().text(
-                        a.center_top() + vec2(0., y),
-                        egui::Align2::CENTER_CENTER,
-                        text,
-                        egui::FontId::proportional(if y < 100. { 13. } else { 12. }),
-                        tone(ui, color),
-                    );
-                }
-            }
-            if res.clicked() {
-                if display != lcd {
-                    self.key.board = display.then(|| "display".into());
-                    self.preview = None;
-                    self.reset_build();
-                }
-                self.pico = Some(pico);
-            }
-        }
-        ui.add_space(9.);
-        if fixed {
-            ui.weak("The profile or snapshot determines the board.");
-        } else if selected && !lcd {
-            ui.weak("Token2 Pico changes the model only. It uses the button firmware.");
+            self.pico = Some(pico);
         }
         let title = band(ui, 30.);
         label(ui, title, "Backend", small(), INK);

@@ -9,26 +9,7 @@ mod pixels;
 mod views;
 pub use input::prepare;
 use pixels::{Frame, Screen};
-pub use views::{Tab, View};
-
-pub fn event_theme(row: &Value) -> rsk_ui::theme::Theme {
-    use rsk_ui::theme::Theme;
-    row["panel_theme"]
-        .as_u64()
-        .and_then(|id| usize::try_from(id).ok())
-        .and_then(|id| Theme::ALL.get(id).copied())
-        .filter(|&theme| theme != Theme::Custom)
-        .unwrap_or_else(|| Theme::from_light(row["light_panel"] == true))
-}
-
-pub fn record_theme(row: &mut Value, theme: rsk_ui::theme::Theme) {
-    use rsk_ui::theme::Theme;
-    match theme {
-        Theme::Dark | Theme::Custom => {}
-        Theme::Light => row["light_panel"] = json!(true),
-        _ => row["panel_theme"] = json!(theme as u8),
-    }
-}
+pub use views::{Tab, View, event_theme, record_theme};
 
 fn read(engine: &mut Engine) -> Result<Vec<u8>> {
     let data = engine.panel("panel-read")?;

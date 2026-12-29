@@ -376,7 +376,9 @@ impl Inspector {
                     "CTAPHID"
                 },
             ),
+            #[cfg(not(target_arch = "wasm32"))]
             (Some("CCID"), "CCID"),
+            #[cfg(not(target_arch = "wasm32"))]
             (Some("OTP HID"), "OTP HID"),
         ];
         tabs(ui, bar, &mut current, &options);
