@@ -562,6 +562,9 @@ impl Owner {
             }
             if !self.external || !self.connected {
                 actions.push("bootsel");
+                if self.external {
+                    actions.push("power-cycle");
+                }
             }
         }
         if self.options.device.is_some() && (!self.external || !self.connected) {
@@ -956,7 +959,11 @@ impl Owner {
                 return self.advance_series();
             }
             "bootsel" => self.switch_boot(true)?,
-            "power-cycle" if self.boot_mode != Boot::Firmware && !self.fault => {
+            "power-cycle"
+                if self.options.backend == Backend::Picoem
+                    && self.options.usbredir.is_none()
+                    && !self.fault =>
+            {
                 self.switch_boot(false)?
             }
             "restore" | "power-cycle" => {

@@ -770,6 +770,7 @@ impl Board {
                 if self.managed_usb && !bootsel && matches!(self.boot_mode, BootMode::UsbBootloader)
                 {
                     println!(r#"{{"rom_exit":true}}"#);
+                    return Flow::End(End::PowerCycle);
                 }
                 let into = if bootsel { " into BOOTSEL" } else { "" };
                 eprintln!("emu: the image rebooted{into}");
