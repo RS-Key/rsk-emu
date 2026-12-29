@@ -396,8 +396,8 @@ impl Device {
         self.confirm = None;
         self.clear_frame();
     }
-    pub fn frame(&self) -> Option<&egui::ColorImage> {
-        self.panel_image.as_deref()
+    pub fn board_frame(&mut self) -> (&mut board::Board, Option<&egui::ColorImage>) {
+        (&mut self.board, self.panel_image.as_deref())
     }
     pub fn clear_frame(&mut self) {
         self.board.changed();

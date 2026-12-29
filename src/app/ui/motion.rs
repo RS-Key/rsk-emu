@@ -98,11 +98,9 @@ impl Slide {
     }
 }
 
-/// Keep the origin relative to the strip so resizing never slides the control.
-pub(super) fn indicator(ui: &Ui, strip: Rect, left: f32, width: f32) {
-    let target = vec2(left, width);
+/// Use offsets from the container so a resize never slides the control.
+pub(super) fn slide(ui: &Ui, id: Id, target: Vec2) -> Vec2 {
     let time = ui.input(|i| i.time);
-    let id = ui.id().with("view-indicator");
     let enabled = ui.style().animation_time > 0.;
     let pos = ui.ctx().data_mut(|d| {
         let slide = d.get_temp_mut_or_insert_with(id, || Slide {
@@ -123,6 +121,11 @@ pub(super) fn indicator(ui: &Ui, strip: Rect, left: f32, width: f32) {
     if pos != target {
         next_frame(ui.ctx());
     }
+    pos
+}
+
+pub(super) fn indicator(ui: &Ui, strip: Rect, left: f32, width: f32) {
+    let pos = slide(ui, ui.id().with("view-indicator"), vec2(left, width));
     let r = cell(strip, pos.x, pos.y);
     ui.painter().rect_filled(r, 7, tone(ui, RAISED));
     outline(ui, r, BORDER);

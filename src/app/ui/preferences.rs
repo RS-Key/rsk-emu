@@ -179,10 +179,7 @@ impl Desktop {
                 );
 
                 for (name, on) in [
-                    (
-                        "Interface animations and rotation inertia",
-                        &mut prefs.animations,
-                    ),
+                    ("Interface animations", &mut prefs.animations),
                     ("Show dot grid", &mut prefs.grid),
                     ("Screen only on display boards", &mut prefs.flat),
                 ] {

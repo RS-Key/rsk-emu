@@ -3,30 +3,99 @@
 
 use super::*;
 
-#[test]
-fn inertia_preserves_flick_distance_and_stops_on_lock_or_stall() {
-    let spin = || Board {
-        spin: vec2(16., -8.),
-        rotating: true,
-        ..Default::default()
+fn board_gesture(kind: Kind, start: Pos2, rotating: bool, delta: Vec2) -> Device {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut device = Device::new("test.sock".into());
+    device.status = json!({
+        "session":"a", "process":true, "panel":kind == Kind::Display,
+        "attachment":1, "request":"q", "actions":["button","press"]
+    });
+    if kind == Kind::Display {
+        let tex = egui::ColorImage::filled([240, 320], Color32::WHITE);
+        device.screen = Some(ctx.load_texture("panel", tex, Default::default()));
+    }
+    device.board.pico = Some(kind == Kind::Pico);
+    device.board.rotating = rotating;
+    let mut time = 0.;
+    let mut draw = |events: Vec<egui::Event>| {
+        time += 1. / 60.;
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(520., 640.))),
+                focused: true,
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.style_mut().animation_time = motion::HOVER;
+                    show(ui, &mut device, ui.max_rect(), Preferences::default(), true);
+                });
+            },
+        );
+        device.board.angles
     };
-    let mut slow = spin();
-    let mut fast = spin();
-    for _ in 0..60 {
-        slow.coast(1. / 60.);
-        fast.coast(1. / 120.);
-        fast.coast(1. / 120.);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    use egui::Event::PointerMoved;
+    assert_eq!(draw(vec![PointerMoved(start)]), Vec2::ZERO);
+    draw(vec![button(start, true)]);
+    for step in 1..=4 {
+        draw(vec![PointerMoved(start + delta * (step as f32 / 4.))]);
     }
-    assert!((slow.angles - fast.angles).length() < 0.0001);
-    assert!(slow.angles.x > 3. && slow.spin.length() < 0.5);
-    slow.lock();
-    assert!(!slow.coast(0.01));
-    assert!(!fast.coast(0.5));
-    let mut free = spin();
-    for _ in 0..180 {
-        free.coast(1. / 60.);
+    let released = draw(vec![button(start + delta, false)]);
+    for _ in 0..5 {
+        assert_eq!(draw(vec![]), released, "board kept spinning after release");
     }
-    assert_eq!(free.spin, Vec2::ZERO);
+    assert!(device.contact.is_none());
+    device
+}
+
+const DRAG: Vec2 = vec2(80., 16.);
+
+#[test]
+fn dragging_the_case_or_background_turns_and_stops_without_a_command() {
+    for (kind, x) in [(Kind::One, 260.), (Kind::Pico, 260.), (Kind::Display, 116.)] {
+        for start in [egui::pos2(x, 270.), egui::pos2(52., 270.)] {
+            let device = board_gesture(kind, start, false, DRAG);
+            assert!(!device.busy());
+            assert!(device.board.rotating && !device.board.accepts_input());
+            assert!(device.board.angles.x > 0.);
+        }
+    }
+}
+
+#[test]
+fn rotate_mode_stops_when_the_pointer_is_released() {
+    let device = board_gesture(Kind::Display, egui::pos2(260., 270.), true, DRAG);
+    assert!(!device.busy());
+    assert!(device.board.angles.x > 0.);
+}
+
+#[test]
+fn the_lcd_and_boot_keep_input_and_never_start_rotation() {
+    for (kind, start) in [
+        (Kind::Display, egui::pos2(260., 270.)),
+        (Kind::One, egui::pos2(211., 342.)),
+        (Kind::Pico, egui::pos2(222., 392.)),
+    ] {
+        for delta in [Vec2::ZERO, DRAG] {
+            let device = board_gesture(kind, start, false, delta);
+            assert!(device.board.accepts_input());
+            assert_eq!(device.board.angles, Vec2::ZERO);
+            assert_eq!(
+                device.busy(),
+                kind == Kind::Display || delta == Vec2::ZERO,
+                "{start:?} {delta:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -45,8 +114,8 @@ fn all_models_render_front_side_and_rear_without_sending_input() {
 #[test]
 fn copper_contacts_reflect_the_light_as_the_board_turns() {
     for (kind, height, point) in [
-        (Kind::Pico, 43., [-3.6, 16., 1.26]),
-        (Kind::One, 36., [-3.52, 13., 1.08]),
+        (Kind::Pico, 44., [-3.6, 16., 1.2]),
+        (Kind::One, 38., [-3.52, 13., 1.01]),
     ] {
         let model = Model::get(kind);
         let sample = |angle: f32| {
@@ -162,14 +231,12 @@ fn locking_restores_the_original_front_and_input_for_every_model() {
         assert!(draw(&mut d, None));
         assert!(!draw(&mut d, Some(egui::Key::R)));
         d.board.angles = vec2(0.7, -0.43);
-        d.board.spin = vec2(1., 0.2);
         d.board.changed();
         assert!(!draw(&mut d, None));
         assert!(!d.board.accepts_input() && d.board.render.is_some());
         assert!(draw(&mut d, Some(egui::Key::Escape)));
         assert!(d.board.accepts_input() && d.board.render.is_none());
         assert_eq!(d.board.angles, Vec2::ZERO);
-        assert_eq!(d.board.spin, Vec2::ZERO);
         assert!(!d.busy());
     }
 }
@@ -179,7 +246,7 @@ fn one_rear_exposes_ground_and_gpio_25_through_17() {
     let rear = Model::get(Kind::One).render([532, 1008], vec2(std::f32::consts::PI, 0.), None);
     // Sample inside the pad column. Ignore isolated gold pixels at the edges.
     let gold = |y| {
-        let pixel = rear[(403, y)];
+        let pixel = rear[(400, y)];
         pixel.r() > pixel.g() && pixel.g() > pixel.b() && pixel.g() > 100
     };
     let pads = (1..rear.height() - 12)
@@ -280,23 +347,32 @@ fn led_preview_uses_the_selected_board_and_keeps_input_locked() {
 
 #[test]
 fn plated_holes_do_not_alternate_between_substrate_and_gold() {
-    // At a shallow angle the wall of each via is wide enough to inspect.
     let model = Model::get(Kind::One);
+    let scale = 760. * 0.94 / 38.;
     for angle in [0.61, 0.62, 0.63] {
         let view = model.render([640, 760], vec2(angle, 0.), None);
-        let mut specks = 0;
-        for row in view.pixels.as_chunks::<640>().0 {
-            for group in row.windows(3) {
-                let gold = |c: Color32| c.r() > 150 && c.b() < 125;
-                let mid = group[1];
-                if gold(group[0]) && gold(group[2]) && mid.r() < 125 && mid.a() == 255 {
-                    specks += 1;
+        // Inspect the far wall of each 0.98 mm hole. Dark drill marks in
+        // the contact texture and the cut edges are outside the barrel.
+        let check = |x: f32, y: f32| {
+            let col = (320. + (x + 0.49) * angle.cos() * scale) as usize;
+            let row = (380. - y * scale) as usize;
+            for j in row - 4..=row + 4 {
+                for i in col - 2..=col + 2 {
+                    let p = view[(i, j)];
+                    assert!(
+                        p.r() > p.g() && p.g() > p.b(),
+                        "plating at ({i}, {j}), {angle}: {p:?}"
+                    );
                 }
             }
+        };
+        for i in 0..9 {
+            for x in [-7.78, 7.78] {
+                check(x, 5.2 - 2.54 * i as f32);
+            }
         }
-        assert!(
-            specks < 12,
-            "{specks} single-pixel gaps in the plating at {angle}"
-        );
+        for i in -2..=2 {
+            check(2.54 * i as f32, -16.53);
+        }
     }
 }

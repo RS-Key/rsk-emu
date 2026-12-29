@@ -158,6 +158,7 @@ struct Desktop {
     last: Option<PathBuf>,
     draft: form::Draft,
     preview: Option<board::Kind>,
+    board_preview: board::Preview,
     opening: Option<dialogs::Recording>,
     report: Option<inspector::Inspector>,
     doctor: Value,

@@ -4,6 +4,32 @@
 //! Light the exposed surface once, even where the PCB stack and components overlap.
 use super::*;
 
+pub(super) fn smooth(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = ((x - lo) / (hi - lo)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+pub(super) struct Material {
+    rgb: [f32; 3],
+    metal: f32,
+    coverage: f32,
+}
+
+impl Material {
+    pub fn new(base: [u8; 4], ink: Color32, plane: f32) -> Self {
+        // The mesh stores metallic / 2. The face maps store 1 - metallic / 2
+        // so an unused texel can still be zero.
+        let a = ink.a() as f32 / 255.;
+        let coverage = plane * smooth(0.05, 0.49, a);
+        let mix = |x: f32, y: f32| x + coverage * (y - x);
+        Self {
+            rgb: [0, 1, 2].map(|i| mix(base[i] as f32, ink[i] as f32)),
+            coverage,
+            metal: mix(base[3] as f32 / 127., (2. - 2. * a).min(1.)),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Hit {
     z: f32,
@@ -108,43 +134,56 @@ impl Surface {
         &self,
         index: usize,
         normal: Point,
-        xy: Vec2,
-        base: [u8; 4],
-        ink: Color32,
+        eye: Point,
+        material: Material,
         glass: bool,
     ) -> Color32 {
         let [nx, ny, nz] = normal;
-        let mix = (base[3] as f32 - 130.).max(0.) / 125.;
-        let coverage = mix * ink.a() as f32 / 255.;
-        let [r, g, b] = [0, 1, 2].map(|i| (1. - coverage) * base[i] as f32 + mix * ink[i] as f32);
-        // The foil is one material across the pad, even under a bright ink texel.
-        let gold = matches!(base, [240, 187, 89, _] | [241, 197, 109, _]);
-        let silver =
-            base[0] >= 156 && base[1].abs_diff(base[0]) < 14 && base[2] >= base[1] && base[0] < 230;
-        let metal = if gold {
-            1.
-        } else if silver {
-            0.72
+        let Material {
+            rgb: [r, g, b],
+            metal,
+            coverage,
+        } = material;
+        let [x, y, z] = eye;
+        let normalize = |[a, b, c]: Point| {
+            let len = (a * a + b * b + c * c).sqrt();
+            [a / len, b / len, c / len]
+        };
+        let [vx, vy, vz] = normalize([-x, -y, 1. - z]);
+        let dot = (vx * nx + vy * ny + vz * nz).clamp(0., 1.);
+        let rim = (1. - dot) * (1. - dot);
+        let ry = 2. * dot * ny - vy;
+        let [sx, sy, sz] = normalize([
+            2. * dot * nx - vx + 3. * x,
+            ry + 3. * y,
+            2. * dot * nz - vz + 3. * z,
+        ]);
+
+        // The studio lights from landing's motion.js, in screen coordinates (+Y down).
+        let key =
+            ((-nx - 0.62 * ny + 0.8 * nz) / (1.0_f32 + 0.62 * 0.62 + 0.8 * 0.8).sqrt()).max(0.);
+        let fill = ((0.58 * nx + 0.92 * ny + 0.48 * nz)
+            / (0.58_f32 * 0.58 + 0.92 * 0.92 + 0.48 * 0.48).sqrt())
+        .max(0.);
+        let diffuse = (0.41 + 0.75 * key + 0.5 * fill).sqrt() * (1. - 0.2 * metal);
+        let reflection = sx - 0.26 * sy;
+        let stripe = 1. - smooth(0.03, 0.32, (reflection + 0.69).abs());
+        let softbox = 1. - smooth(0.015, 0.35, (reflection + 0.22 * sz - 0.39).abs());
+        let shine = stripe + softbox * smooth(-0.65, 0.25, sz);
+        let spec = shine * (0.075 + 0.35 * metal * metal) + 0.14 * rim;
+        let shade = 1. - coverage * (1. - self.shade(index, normal));
+        let glare = if glass {
+            0.15 * 255. * smooth(0.14, 0.52, ry) * (1. - smooth(0.02, 0.17, (vx + 0.025).abs()))
         } else {
             0.
         };
-        let key = (-0.62 * nx - 0.48 * ny + 0.62 * nz).max(0.);
-        let fill = (0.44 * nx + 0.78 * ny + 0.44 * nz).max(0.);
-        let diffuse = (0.31 + 0.81 * key + 0.37 * fill).sqrt();
-        let rim = (1. - nz) * (1. - nz);
-        let shade = self.shade(index, normal);
-        let reflection = 2. * nz * (nx + 0.35 * ny) + xy.x + 0.35 * xy.y;
-        let box_light = |angle: f32, width: f32| {
-            let d = ((angle - reflection).abs() / width).min(1.);
-            1. - d * d * (3. - 2. * d)
+        let blue = (b - r).max(0.);
+        let channel = |value: f32, tint: f32| {
+            let finish =
+                value * diffuse + tint * blue + (255. + (value - 255.) * 0.65 * metal) * spec;
+            let color = finish - 0.75 * (finish - 0.89 * 255.).max(0.);
+            (color * shade + glare) as u8
         };
-        let shine = box_light(-0.46, 0.46) + 0.88 * box_light(0.29, 0.27);
-        let spec = (if glass { 26. } else { 6. }) * shine + 24. * rim;
-        let gain = diffuse * (1. - metal * 0.20) + metal * shine * 0.38;
-        let channel = |x: f32| {
-            let color = shade * (x * gain + spec + shine * metal * 11.);
-            (color - 0.8 * (color - 239.).max(0.)) as u8
-        };
-        Color32::from_rgb(channel(r), channel(g), channel(b))
+        Color32::from_rgb(channel(r, 0.005), channel(g, 0.045), channel(b, 0.06))
     }
 }

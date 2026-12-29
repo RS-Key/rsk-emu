@@ -8,6 +8,7 @@ use std::io::{Cursor, Read};
 use std::sync::OnceLock;
 
 type Point = [f32; 3];
+const PANEL: u8 = 255;
 
 struct Face {
     corners: [usize; 3],
@@ -16,6 +17,9 @@ struct Face {
 struct Mesh {
     points: Vec<Point>,
     faces: Vec<Face>,
+    print_scale: Vec2,
+    distance: f32,
+    panel: Rect,
 }
 
 #[derive(Clone)]
@@ -95,7 +99,6 @@ pub(super) struct Model {
     size: [usize; 2],
     mesh: OnceLock<Mesh>,
     textures: [OnceLock<egui::ColorImage>; 2],
-    scale: f32,
 }
 
 fn sample(tex: &egui::ColorImage, x: f32, y: f32) -> Color32 {
@@ -107,47 +110,19 @@ fn sample(tex: &egui::ColorImage, x: f32, y: f32) -> Color32 {
     row(j).lerp_to_gamma(row((j + 1).min(tex.height() - 1)), y - j as f32)
 }
 
-// The PCB mesh extrudes each laminate separately. A plated through-hole
-// also has a full-height barrel exactly on those walls. Keep only the outer
-// wall where it spans the others, before projecting into floating-point depth.
-fn exposed(vertices: &[[i16; 3]], faces: &mut Vec<Face>) {
-    let wall = |f: &Face| {
-        let mut xy = f.corners.map(|i| [vertices[i][0], vertices[i][1]]);
-        xy.sort_unstable();
-        if xy[0] == xy[2] || (xy[0] != xy[1] && xy[1] != xy[2]) {
-            return None;
-        }
-        let mut z = f.corners.map(|i| vertices[i][2]);
-        z.sort_unstable();
-        Some(([xy[0], xy[2]], (z[0], z[2])))
-    };
-    let mut spans = std::collections::HashMap::new();
-    for (edge, span) in faces.iter().filter_map(wall) {
-        spans.entry(edge).or_insert_with(Vec::new).push(span);
-    }
-    faces.retain(|f| {
-        wall(f).is_none_or(|(edge, (low, high))| {
-            !spans[&edge]
-                .iter()
-                .any(|&(a, b)| a <= low && high <= b && (a < low || high < b))
-        })
-    });
-}
-
 impl Model {
     pub fn get(kind: Kind) -> &'static Self {
         static CACHE: [OnceLock<Model>; 3] = [const { OnceLock::new() }; 3];
         CACHE[kind as usize].get_or_init(|| {
-            let (name, size, scale) = match kind {
-                Kind::Display => ("lcd", [728, 1050], 14.),
-                Kind::One => ("one", [532, 1008], 28.),
-                Kind::Pico => ("pico", [416, 1376], 32.),
+            let (name, size) = match kind {
+                Kind::Display => ("lcd", [832, 1248]),
+                Kind::One => ("one", [608, 1216]),
+                Kind::Pico => ("token2", [416, 1408]),
             };
             Self {
                 kind,
                 name,
                 size,
-                scale,
                 mesh: OnceLock::new(),
                 textures: Default::default(),
             }
@@ -171,10 +146,12 @@ impl Model {
 
     fn ink(&self, rear: bool) -> &egui::ColorImage {
         self.textures[usize::from(rear)].get_or_init(|| {
-            let suffix = if rear { "Back" } else { "" };
-            egui::ColorImage::from_rgba_unmultiplied(
+            let side = if rear { "rear" } else { "face" };
+            // These are four independent material channels. Keep RGB intact
+            // when the fourth channel encodes metal instead of opacity.
+            egui::ColorImage::from_rgba_premultiplied(
                 self.size,
-                &Self::unpack(&format!("{}{suffix}.rgba", self.name)),
+                &Self::unpack(&format!("{}-{side}.rgba", self.name)),
             )
         })
     }
@@ -182,31 +159,58 @@ impl Model {
     fn mesh(&self) -> &Mesh {
         self.mesh.get_or_init(|| {
             let mesh = Self::unpack(self.name);
-            let count = u32::from_le_bytes(mesh[..4].try_into().unwrap()) as usize;
-            let (vertices, faces) = mesh[8..].split_at(6 * count);
-            let word = |a: &[u8]| u16::from_le_bytes([a[0], a[1]]);
-            let vertices: Vec<_> = vertices
+            // Skip the landing page camera. Input needs a straight-on orthographic view.
+            let (header, data) = mesh.split_at(60);
+            let float = |i| f32::from_le_bytes(header[i..i + 4].try_into().unwrap());
+            let print_scale = vec2(float(48), float(52));
+            let count = u32::from_le_bytes(header[56..].try_into().unwrap()) as usize;
+            let (vertices, indices) = data.split_at(count * 10);
+            let vertices = vertices.as_chunks::<10>().0;
+            let mut panel = Rect::NOTHING;
+            let points = vertices
+                .iter()
+                .map(|vertex| {
+                    let p = [0, 2, 4]
+                        .map(|i| f32::from(i16::from_le_bytes([vertex[i], vertex[i + 1]])) / 500.);
+                    if vertex[9] == PANEL {
+                        panel.extend_with(egui::pos2(p[0], p[1]));
+                    }
+                    p
+                })
+                .collect();
+            let faces = indices
                 .as_chunks::<6>()
                 .0
                 .iter()
-                .map(|p| [0, 2, 4].map(|i| word(&p[i..]) as i16))
-                .collect();
-            let mut faces = faces
-                .as_chunks::<10>()
-                .0
-                .iter()
-                .map(|f| Face {
-                    corners: [0, 2, 4].map(|i| usize::from(word(&f[i..]))),
-                    paint: f[6..].try_into().unwrap(),
+                .map(|f| {
+                    let corners =
+                        [0, 2, 4].map(|i| usize::from(u16::from_le_bytes([f[i], f[i + 1]])));
+                    Face {
+                        corners,
+                        paint: vertices[corners[0]][6..].try_into().unwrap(),
+                    }
                 })
                 .collect();
-            exposed(&vertices, &mut faces);
-            let points = vertices
-                .into_iter()
-                .map(|p| p.map(|x| f32::from(x) / 500.))
-                .collect();
-            Mesh { points, faces }
+            Mesh {
+                points,
+                faces,
+                print_scale,
+                distance: float(36),
+                panel,
+            }
         })
+    }
+
+    pub fn project(&self, object: Rect, point: Vec2) -> Pos2 {
+        object.center() + object.size() * self.mesh().print_scale * point
+    }
+
+    pub fn panel_rect(&self, object: Rect) -> Rect {
+        let panel = self.mesh().panel;
+        Rect::from_two_pos(
+            self.project(object, panel.min.to_vec2()),
+            self.project(object, panel.max.to_vec2()),
+        )
     }
 
     fn face(&self, rear: bool) -> egui::ColorImage {
@@ -238,7 +242,7 @@ impl Model {
         angles: egui::Vec2,
         lcd: Option<&egui::ColorImage>,
     ) -> egui::ColorImage {
-        self.draw(size, angles, lcd, 0.94)
+        self.draw(size, angles, lcd, FIT)
     }
 
     fn draw(
@@ -250,17 +254,13 @@ impl Model {
     ) -> egui::ColorImage {
         let (s, c) = angles.x.sin_cos();
         let (v, u) = angles.y.sin_cos();
-        // The LCD board's rear surface lies at z = 0. Split the artwork inside
-        // the display carrier (mm), clear of the PCB and its cable cutouts.
-        let split_z = match self.kind {
-            Kind::Display => (1.23 + 4.18) * 0.5,
-            Kind::One | Kind::Pico => 0.,
-        };
         let [w, h] = size;
         let mut image = egui::ColorImage::filled(size, Color32::TRANSPARENT);
-        let mut extent = self.size.map(|n| n as f32 / (2. * self.scale));
         let mesh = self.mesh();
-        let textures = [self.ink(false), self.ink(true)];
+        let mut extent = [0.5 / mesh.print_scale.x, -0.5 / mesh.print_scale.y];
+        let display = self.kind == Kind::Display;
+        let front = (!display).then(|| self.ink(false));
+        let back = self.ink(true);
         let mut points: Vec<_> = mesh
             .points
             .iter()
@@ -280,7 +280,7 @@ impl Model {
         }
         let surface = surface::Surface::project(size, &points, mesh, scale);
         let half = vec2(w as f32, h as f32) * 0.5;
-        let light_scale = 1. / (scale * self.size[1] as f32 / self.scale);
+
         let paint = |first: usize, pixels: &mut [Color32]| {
             for (offset, pixel) in pixels.iter_mut().enumerate() {
                 let index = first * w + offset;
@@ -292,38 +292,45 @@ impl Model {
                 let y = -xy.y / scale;
                 // Undo the view rotation at the visible sample, not the triangle centre.
                 let z1 = u * z - v * y;
-                let rear = s * x + c * z1 < split_z;
-                let tex = textures[usize::from(rear)];
-                let tx = (c * x - s * z1) * if rear { -self.scale } else { self.scale }
-                    + tex.width() as f32 * 0.5;
-                let ty = tex.height() as f32 * 0.5 - (u * y + v * z) * self.scale;
-                let mut base = mesh.faces[face].paint;
-                // The silkscreen spans the fine tracks beneath the solder mask.
-                if matches!(base, [11, 77, 183, _] | [35, 36, 38, _]) {
-                    base[3] = 255;
-                }
-                let glass = !rear && self.kind == Kind::Display;
-                if glass
-                    && c * u > 0.
-                    && base[3] > 130
-                    && (62.0..666.).contains(&tx)
-                    && (80.0..887.).contains(&ty)
-                {
-                    *pixel = lcd.map_or(Color32::BLACK, |panel| {
+                let local = egui::pos2(c * x - s * z1, u * y + v * z);
+                let base = mesh.faces[face].paint;
+                if base[3] == PANEL {
+                    *pixel = lcd.filter(|_| c * u > 0.).map_or(Color32::BLACK, |panel| {
+                        let uv = (local - mesh.panel.left_bottom()) / mesh.panel.size();
                         sample(
                             panel,
-                            (tx - 62.) * panel.width() as f32 / 604.,
-                            (ty - 80.) * panel.height() as f32 / 807.,
+                            uv.x * panel.width() as f32,
+                            -uv.y * panel.height() as f32,
                         )
                     });
                     continue;
                 }
-                let ink = if base[3] <= 130 {
-                    Color32::TRANSPARENT
+                let rear = s * x + c * z1 < 0.;
+                // Project the print only onto outward faces. A drilled wall
+                // keeps its own metal even below a printed trace.
+                let facing = normal[0] * s + normal[1] * v * c + normal[2] * u * c;
+                let plane = surface::smooth(0.78, 0.99, if rear { -facing } else { facing });
+                let tex = if rear { Some(back) } else { front };
+                let ink = if plane > 0.
+                    && let Some(tex) = tex
+                {
+                    let uv = local.to_vec2() * mesh.print_scale;
+                    sample(
+                        tex,
+                        (0.5 + if rear { -uv.x } else { uv.x }) * tex.width() as f32,
+                        (0.5 + uv.y) * tex.height() as f32,
+                    )
                 } else {
-                    sample(tex, tx, ty)
+                    Color32::TRANSPARENT
                 };
-                *pixel = surface.light(index, normal, xy * light_scale, base, ink, glass);
+                let material = surface::Material::new(base, ink, plane);
+                *pixel = surface.light(
+                    index,
+                    normal,
+                    [x, -y, z].map(|p| p / mesh.distance),
+                    material,
+                    display && !rear,
+                );
             }
         };
         let strips = if w * h < 90_000 {

@@ -59,6 +59,7 @@ pub(super) struct Draft {
     advanced: bool,
     details: Value,
     preview: Option<editor::Preview>,
+    board_preview: board::Preview,
     editor: Option<editor::Editor>,
     error: String,
     activity: &'static str,
@@ -95,6 +96,7 @@ impl From<NewKey> for Draft {
             source: String::new(),
             details: Value::Null,
             preview: None,
+            board_preview: board::Preview::default(),
             editor: None,
             error: String::new(),
             activity: "",
@@ -612,10 +614,11 @@ impl Draft {
         let width = (area.width() * 0.42).min(area.width() - 518.);
         let picture = cell(area, 0., width);
         if self.preview.is_some() || self.profile.is_empty() && self.restore.is_empty() {
-            board::preview(
-                &page,
+            let display = self.display();
+            self.board_preview.form(
+                &mut page,
                 picture,
-                self.display(),
+                display,
                 self.pico.unwrap_or(pico),
                 backend(&json!({"backend":self.key.backend.name()})),
             );

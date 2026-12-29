@@ -8,6 +8,9 @@ use super::*;
 use egui::{Color32, Pos2, TextureHandle, Vec2};
 use model::Model;
 
+const FIT: f32 = 0.94;
+pub(super) const PREVIEW_HINT: &str = "Drag to rotate  ·  Double-click to reset";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Display,
@@ -23,7 +26,6 @@ pub(super) struct Board {
     flat: Option<bool>,
     zoom: Option<u16>,
     pub angles: Vec2,
-    spin: Vec2,
     pub pulse: Option<Instant>,
     render: Option<([usize; 2], TextureHandle)>,
     lights: led::Preview,
@@ -37,7 +39,6 @@ impl Board {
         self.render = None;
         self.lights.editing = None;
         self.angles = Vec2::ZERO;
-        self.spin = Vec2::ZERO;
         self.pulse = None;
         self.ripple = None;
     }
@@ -46,18 +47,13 @@ impl Board {
             *dims = [0, 0];
         }
     }
-    fn coast(&mut self, dt: f32) -> bool {
-        if self.spin.length_sq() < 0.0009 || !(0.0..0.18).contains(&dt) {
-            self.spin = Vec2::ZERO;
-            return false;
+    fn rotate(&mut self) {
+        let rear = self.rear;
+        self.lock();
+        self.rotating = true;
+        if rear {
+            self.angles.x = std::f32::consts::PI;
         }
-        // Integrate exponential drag so a flick travels equally far at 60 and 120 Hz.
-        const DRAG: f32 = 3.85;
-        let decay = (-DRAG * dt).exp();
-        self.angles += self.spin * ((1. - decay) / DRAG);
-        self.spin *= decay;
-        self.changed();
-        true
     }
     pub fn edit_led(&mut self) {
         self.lock();
@@ -80,7 +76,7 @@ fn picture(ui: &Ui, tex: &TextureHandle, rect: Rect) {
     );
 }
 
-fn orbit(ui: &mut Ui, d: &mut Device, model: &Model, r: Rect) {
+fn drag(ui: &mut Ui, board: &mut Board, height: f32) {
     let res = ui
         .interact(
             ui.clip_rect(),
@@ -88,53 +84,44 @@ fn orbit(ui: &mut Ui, d: &mut Device, model: &Model, r: Rect) {
             egui::Sense::click_and_drag(),
         )
         .on_hover_cursor(egui::CursorIcon::Grab);
-    let (focused, dt, velocity) = ui.input(|i| (i.focused, i.unstable_dt, i.pointer.velocity()));
-    let sensitivity = std::f32::consts::PI / (r.height() * 0.55).max(145.);
-    let rotate = |delta: Vec2| vec2(delta.x, -delta.y) * sensitivity;
-    let inertia = ui.style().animation_time > 0. && focused && ui.is_enabled();
-    if !inertia || res.is_pointer_button_down_on() {
-        d.board.spin = Vec2::ZERO;
-    }
-    if res.double_clicked() {
-        d.board.spin = Vec2::ZERO;
-        d.board.angles = Vec2::ZERO;
-        d.board.changed();
+    if board.rotating && res.double_clicked() {
+        board.angles = Vec2::ZERO;
+        board.changed();
     } else if res.dragged_by(egui::PointerButton::Primary) {
-        let diff = res.drag_delta();
-        if diff != Vec2::ZERO {
-            d.board.angles += rotate(diff);
-            d.board.changed();
+        let delta = res.drag_delta();
+        if delta != Vec2::ZERO {
+            if !board.rotating {
+                board.rotate();
+            }
+            let sensitivity = std::f32::consts::PI / (height * 0.55).max(145.);
+            board.angles += vec2(delta.x, -delta.y) * sensitivity;
+            board.changed();
         }
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-    } else if inertia && res.drag_stopped_by(egui::PointerButton::Primary) {
-        let v = rotate(velocity);
-        if v.length() > 0.45 {
-            d.board.spin = v.normalized() * v.length().min(24.);
-            ui.ctx().request_repaint();
-        }
-    } else if d.board.coast(dt) {
-        ui.ctx().request_repaint();
     }
+}
+
+fn orbit(ui: &Ui, board: &mut Board, model: &Model, r: Rect, frame: Option<&egui::ColorImage>) {
     let factor = ui
         .ctx()
         .pixels_per_point()
         .min(1152. / r.height().max(r.width()));
     let size = (r.size() * factor).round().max(Vec2::splat(1.));
     let dims = [size.x as usize, size.y as usize];
-    if d.board.render.as_ref().is_none_or(|(s, _)| *s != dims) {
-        let pixels = model.render(dims, d.board.angles, d.frame());
-        if let Some((size, tex)) = &mut d.board.render {
+    if board.render.as_ref().is_none_or(|(s, _)| *s != dims) {
+        let pixels = model.render(dims, board.angles, frame);
+        if let Some((size, tex)) = &mut board.render {
             tex.set(pixels, egui::TextureOptions::LINEAR);
             *size = dims;
         } else {
-            d.board.render = Some((
+            board.render = Some((
                 dims,
                 ui.ctx()
                     .load_texture("orbit", pixels, egui::TextureOptions::LINEAR),
             ));
         }
     }
-    if let Some((_, tex)) = &d.board.render {
+    if let Some((_, tex)) = &board.render {
         picture(ui, tex, r);
     }
 }
@@ -246,15 +233,18 @@ pub(super) fn led_dialog(ctx: &egui::Context, d: &mut Device, pico: bool) {
     }
 }
 pub(super) fn button_points(r: Rect, pico: bool) -> (Pos2, Pos2, f32) {
-    let point = |x, y| r.min + r.size() * vec2(x, y);
+    let model = Model::get(if pico { Kind::Pico } else { Kind::One });
+    let point = |x, y| model.project(r, vec2(x, y));
     if pico {
-        (point(0.18, 0.77), point(0.886, 0.557), 0.29)
+        (point(-4.12, -11.66), point(-4.84, -7.25), 0.29)
     } else {
-        (point(0.256, 0.645), point(0.5, 0.445), 0.21)
+        (point(-4.63, -5.25), point(0., 1.98), 0.21)
     }
 }
 fn boot(ui: &mut Ui, d: &mut Device, r: Rect, pico: bool, keys: bool) {
     let (center, led, size) = button_points(r, pico);
+    let rect = Rect::from_center_size(center, Vec2::splat((size * r.width()).max(24.)));
+    ui.interact(rect, ui.id().with("boot-drag"), egui::Sense::drag());
     let waiting = d.status["waiting"] == true;
     if d.active() {
         let state = if waiting {
@@ -295,7 +285,6 @@ fn boot(ui: &mut Ui, d: &mut Device, r: Rect, pico: bool, keys: bool) {
     if !confirm && (waiting || !d.can("button")) {
         return;
     }
-    let rect = Rect::from_center_size(center, Vec2::splat((size * r.width()).max(24.)));
     let res = click(
         ui,
         rect,
@@ -398,9 +387,11 @@ fn tools(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, display: bool
             && (shortcuts::ROTATE.tapped(ui.ctx())
                 || state.rotating && shortcuts::LOCK.tapped(ui.ctx()))
     {
-        let free = !state.rotating;
-        state.lock();
-        state.rotating = free;
+        if state.rotating {
+            state.lock();
+        } else {
+            state.rotate();
+        }
         d.contact = None;
     }
     let menu = cell(a, if wide { 204. } else { 188. }, 24.);
@@ -563,26 +554,61 @@ pub(super) fn display_model(s: &Value) -> bool {
         || (s["bootloader"] == true && s["build"]["board"].as_str().is_some_and(|b| b != "default"))
 }
 
-pub(super) fn preview(ui: &Ui, r: Rect, display: bool, pico: bool, backend: &str) {
-    dots(ui, r, true);
-    let (_, name) = face(display, pico);
-    let area = row(r, 31., r.height() - 112.);
-    miniature(ui, inset(area, 20.), display, pico, None);
-    ui.painter().text(
-        footer(r, 65.).center(),
-        egui::Align2::CENTER_CENTER,
-        format!("{name}  ·  {backend}"),
-        egui::FontId::monospace(12.),
-        tone(ui, SUB),
-    );
-    vertical(ui, r);
+#[derive(Default)]
+pub(super) struct Preview {
+    kind: Option<Kind>,
+    board: Board,
+}
+
+impl Preview {
+    pub fn show(&mut self, ui: &mut Ui, area: Rect, kind: Kind) {
+        if self.kind.replace(kind) != Some(kind) {
+            self.board.lock();
+        }
+        if ui.is_enabled() {
+            drag(ui, &mut self.board, area.height());
+        }
+        let display = kind == Kind::Display;
+        if self.board.angles == Vec2::ZERO {
+            miniature(ui, area, display, kind == Kind::Pico, None);
+            return;
+        }
+        static SPLASH: std::sync::OnceLock<egui::ColorImage> = std::sync::OnceLock::new();
+        let screen = display.then(|| {
+            SPLASH
+                .get_or_init(|| lcd::image(panel::View::Splash.pixels(rsk_ui::theme::Theme::Dark)))
+        });
+        // Match the static miniature's scale on the first frame of the drag.
+        let bounds = Rect::from_center_size(area.center(), area.size() / FIT);
+        orbit(ui, &mut self.board, Model::get(kind), bounds, screen);
+    }
+
+    pub fn form(&mut self, ui: &mut Ui, r: Rect, display: bool, pico: bool, backend: &str) {
+        dots(ui, r, true);
+        let (kind, name) = face(display, pico);
+        let area = row(r, 31., r.height() - 112.);
+        let mut canvas = child(ui, "board preview", r);
+        self.show(&mut canvas, inset(area, 20.), kind);
+        ui.painter().text(
+            row(r, 0., 44.).center(),
+            egui::Align2::CENTER_CENTER,
+            PREVIEW_HINT,
+            mono(),
+            tone(ui, SUB),
+        );
+        ui.painter().text(
+            footer(r, 65.).center(),
+            egui::Align2::CENTER_CENTER,
+            format!("{name}  ·  {backend}"),
+            egui::FontId::monospace(12.),
+            tone(ui, SUB),
+        );
+        vertical(ui, r);
+    }
 }
 
 pub(super) fn panel_rect(object: Rect) -> Rect {
-    Rect::from_min_size(
-        object.min + object.size() * vec2(88. / 1040., 114. / 1500.),
-        object.size() * vec2(864. / 1040., 1153. / 1500.),
-    )
+    Model::get(Kind::Display).panel_rect(object)
 }
 pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, keys: bool) {
     let rom = d.status["bootloader"] == true;
@@ -668,23 +694,28 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     };
     let mut canvas = child(ui, "board", area);
     let zoom = d.board.zoom.unwrap_or(prefs.zoom) as f32 / 100.;
+    if !flat && !d.board.modal() {
+        drag(&mut canvas, &mut d.board, area.height() * zoom);
+    }
     if rom || !d.board.accepts_input() {
         d.contact = None;
     }
     if d.board.rotating {
+        let (board, frame) = d.board_frame();
         orbit(
-            &mut canvas,
-            d,
+            &canvas,
+            board,
             Model::get(kind),
             Rect::from_center_size(area.center(), area.size() * zoom),
+            frame,
         );
     } else {
         let tex = (!flat).then(|| Model::get(kind).texture(ui.ctx(), d.board.rear));
         let size = tex
             .as_ref()
             .map_or(vec2(240., 320.), |tex| tex.board.size_vec2());
-        let scale = (area.width() * 0.94 / size.x)
-            .min(area.height() * 0.94 / size.y)
+        let scale = (area.width() * FIT / size.x)
+            .min(area.height() * FIT / size.y)
             .max(0.01)
             * zoom;
         let drawn = size * scale;
@@ -709,6 +740,8 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
                 } else if d.board.accepts_input() {
                     if display {
                         let image = if flat { object } else { panel_rect(object) };
+                        // Reserve the touchscreen even while the first frame is loading.
+                        canvas.interact(image, canvas.id().with("lcd-drag"), egui::Sense::drag());
                         panel(canvas, d, image);
                     } else {
                         boot(canvas, d, object, pico, keys);

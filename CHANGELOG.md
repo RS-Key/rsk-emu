@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+- Drag the board preview in **Focus** or **New virtual key** to inspect
+  either side without starting a key. Double-click to return to the front.
+- In **Focus**, the highlight and checkmark slide between board choices
+  as the new preview appears. Reduced motion makes the switch instant.
+- All three desktop boards use the models from rskey.dev. They start
+  upright and face you. Drag the case or background to rotate a board.
+  It stops when you let go. The touchscreen and BOOT still accept input
+  until you enter rotation mode.
 - Fix black patches and stray screen pixels on the RP2350-Touch-LCD-2.8
   when you rotate the board or select **Back**.
 
@@ -16,7 +24,7 @@
   controls. **Lock** restores the front of the board after rotation.
   Board lighting and shadows follow the components and cutouts.
 - Desktop transitions follow the system's reduced motion preference.
-  Turn off **Interface animations and rotation inertia** in Appearance
+  Turn off **Interface animations** in Appearance
   to stop motion without pausing the key or hiding LED changes.
 - Open a recording offline to find the first failure, search for a
   request and compare the states before and after each event.
