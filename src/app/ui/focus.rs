@@ -145,7 +145,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     {
         d.board.lock();
         d.contact = None;
-        d.settings = true;
+        d.tab = Tab::Settings;
     }
     let y = if short { 104. } else { 121. };
     workspace::connection(ui, d, row(right, y, 24.));
@@ -160,10 +160,10 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     let w = label(ui, cell(a, 23., a.width() - 44.), source, small(), BLUE);
     icon(ui, a.left_center() + vec2(w + 35., 0.), Icon::Next, BLUE);
     if click(ui, a, "profile", "Device & build")
-        .on_hover_text("Device & build")
+        .on_hover_text("Key settings → Device & build")
         .clicked()
     {
-        d.tab = Tab::Build;
+        d.tab = Tab::Settings;
     }
     if d.can("bootsel") {
         if link(ui, tail(build, 124.), "Enter BOOTSEL") {
@@ -304,7 +304,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
             d.tab = Tab::Events;
         }
     }
-    workspace::actions(ui, d, tail(tools, 34.));
+    workspace::actions(ui, d, tail(tools, 34.), View::Focus);
     if waiting && panel {
         workspace::response(
             ui,

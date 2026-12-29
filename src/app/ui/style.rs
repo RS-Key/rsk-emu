@@ -444,6 +444,8 @@ pub(super) fn tabs<T: Copy + PartialEq>(
 ) {
     line(ui, r);
     let mut x = 0.;
+    let selected = *active;
+    let mut underline = None;
     for &(tab, name) in choices {
         let w = ui
             .painter()
@@ -458,16 +460,15 @@ pub(super) fn tabs<T: Copy + PartialEq>(
         if res.has_focus() {
             outline(ui, a, BLUE);
         }
-        let current = *active == tab;
-        if current {
-            fill(ui, super::footer(a, 2.), BLUE);
+        if *active == tab {
+            underline = Some(vec2(x, w));
         }
         label(
             ui,
             a,
             name,
             small(),
-            if current {
+            if selected == tab {
                 BLUE
             } else if res.hovered() {
                 INK
@@ -476,6 +477,10 @@ pub(super) fn tabs<T: Copy + PartialEq>(
             },
         );
         x += w + 22.;
+    }
+    if let Some(target) = underline {
+        let pos = super::motion::slide(ui, ui.id().with("tab underline"), target);
+        fill(ui, cell(super::footer(r, 2.), pos.x, pos.y), BLUE);
     }
 }
 pub(super) fn motion(ui: &Ui, id: Id, active: bool) -> f32 {

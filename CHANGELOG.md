@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+- The Workbench sidebar opens **Key settings**, **Events**, **Tests**,
+  **Recordings** and **Library**. Find **Device & build** in **Key settings**.
+  Use **Back to board** or **Escape** to return to the key.
+  Browse saved recordings or open a file in **Recordings** to play it in
+  Timeline, even with no key running.
+- The sidebar highlight and tab underlines follow your selection. Hover
+  over **Key settings**, **Events** or **Tests** to see which key it opens.
+- The profile editor calls the three board options **RP2350 Button only**,
+  **Touch** and **Touch V2**. Existing profiles keep the same board IDs.
 - **Temporary key** is on by default below **Key name**. Turn it off
   to save a new key in the library. A clock and **Temporary** label
   mark running keys that lose their credentials when stopped. Existing

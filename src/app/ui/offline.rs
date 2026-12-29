@@ -48,7 +48,7 @@ impl Desktop {
             self.page = Page::New;
         }
         if button(ui, tail(actions, 154.), "Open recording", Icon::Folder).clicked() {
-            self.opening = Some(Default::default());
+            self.open_section(Section::Recordings);
         }
     }
 

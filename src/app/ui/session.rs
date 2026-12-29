@@ -34,7 +34,7 @@ pub(super) enum Tab {
     #[default]
     Workspace,
     Events,
-    Build,
+    Settings,
     Tests,
 }
 
@@ -264,7 +264,6 @@ pub(super) struct Device {
     frame_id: Option<String>,
     panel_image: Option<std::sync::Arc<egui::ColorImage>>,
     pub board: board::Board,
-    pub settings: bool,
     pub contact: Option<Contact>,
     renewed: Option<Instant>,
     pub confirm: Option<workspace::Destructive>,
@@ -294,7 +293,6 @@ impl Device {
             fault: None,
             screen: None,
             board: Default::default(),
-            settings: false,
             started: false,
             awaiting_paint: None,
             frame_id: None,
@@ -364,7 +362,7 @@ impl Device {
             && (self.status["controller"].is_null()
                 || matches!(name, "take-control" | "resume" | "stop" | "panel" | "frame"))
             && (!matches!(name, "button" | "press" | "touch" | "deny")
-                || self.board.accepts_input() && !self.settings)
+                || self.board.accepts_input() && self.tab != Tab::Settings)
             && enabled(&self.status, name)
             && !(name == "press" && self.status["touch_pending"] == true)
     }
@@ -416,7 +414,7 @@ impl Device {
         } else if let Some(contact) = &self.contact {
             if contact.start.elapsed() >= Duration::from_secs(10)
                 || !self.active()
-                || self.settings
+                || self.tab == Tab::Settings
                 || !self.board.accepts_input()
                 || !self.status["controller"].is_null()
                 || !enabled(&self.status, "press")
@@ -470,7 +468,6 @@ impl Device {
             let model = self.status.is_null().then_some(self.board.pico).flatten();
             self.board = Default::default();
             self.board.pico = model;
-            self.settings = false;
             self.confirm = None;
             self.message.clear();
             self.tests = Default::default();

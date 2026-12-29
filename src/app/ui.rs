@@ -22,6 +22,8 @@ mod motion;
 mod offline;
 mod preferences;
 mod profiles;
+mod recordings;
+mod sections;
 mod session;
 mod shell;
 mod shortcuts;
@@ -35,6 +37,7 @@ use super::*;
 use eframe::egui;
 use egui::{Rect, Ui, vec2};
 use preferences::{Preferences, View};
+use sections::Section;
 use session::{Device, Job, Tab};
 use state::State;
 use std::collections::BTreeMap;
@@ -165,6 +168,7 @@ enum Page {
     Workbench,
     New,
     Library,
+    Recordings(Box<recordings::Browser>),
     Key(PathBuf),
     Report,
 }
@@ -233,13 +237,13 @@ impl Desktop {
         desk
     }
     fn select(&mut self, path: PathBuf) {
+        let section = self.section().is_some();
         if let Page::Key(old) = &self.page
             && let Some(d) = self.devices.get_mut(old)
         {
             d.contact = None;
             d.board.lock();
             d.capture.pause();
-            d.settings = false;
             d.confirm = None;
         }
         if !self.current(&path)
@@ -247,11 +251,29 @@ impl Desktop {
         {
             d.reobserve();
         }
-        self.devices
+        let device = self
+            .devices
             .entry(path.clone())
             .or_insert_with(|| Device::new(path.clone()));
+        if section {
+            self.prefs.view = View::Workbench;
+        }
+        if section || matches!(device.tab, Tab::Settings | Tab::Tests) {
+            device.tab = Tab::Workspace;
+        }
         self.last = Some(path.clone());
         self.page = Page::Key(path);
+    }
+    fn open_report(&mut self, mut report: inspector::Inspector) {
+        // Both button models use the same firmware board ID.
+        report.pico = self
+            .devices
+            .values()
+            .find(|key| key.status["session"] == report.session)
+            .and_then(|key| key.board.pico)
+            .unwrap_or(self.prefs.pico);
+        self.report = Some(report);
+        self.page = Page::Report;
     }
     fn current(&self, path: &Path) -> bool {
         matches!(&self.page,Page::Key(p) if p==path)
@@ -306,7 +328,6 @@ impl Desktop {
                 d.confirm = None;
             }
             if !active {
-                d.settings = false;
                 d.board.lock();
                 d.capture.pause();
             }
@@ -363,16 +384,8 @@ impl Desktop {
         self.settings(ctx);
         self.connection.show(ctx, &mut self.doctor);
         if let Some(dialog) = self.opening.as_mut() {
-            if let Some(mut report) = dialog.show(ctx) {
-                // Both button models use the same firmware board ID.
-                report.pico = self
-                    .devices
-                    .values()
-                    .find(|key| key.status["session"] == report.session)
-                    .and_then(|key| key.board.pico)
-                    .unwrap_or(self.prefs.pico);
-                self.report = Some(report);
-                self.page = Page::Report;
+            if let Some(report) = dialog.show(ctx) {
+                self.open_report(report);
                 self.opening = None;
             } else if dialog.closed {
                 self.opening = None;
@@ -389,71 +402,7 @@ impl Desktop {
             self.page = Page::New;
         }
         let mut list = child(ui, "keys", row(r, 56., r.height() - 166.));
-        egui::ScrollArea::vertical().show(&mut list, |ui| {
-            self.key_list(ui);
-            ui.add_space(14.);
-            let edge = band(ui, 1.);
-            line(ui, inset(edge, 12.));
-            ui.add_space(12.);
-            let on_key = matches!(self.page, Page::Key(_));
-            for (name, glyph, target, visible) in [
-                ("Key settings", Icon::Settings, Some(Tab::Build), on_key),
-                ("Tests", Icon::Test, Some(Tab::Tests), on_key),
-                ("Recordings", Icon::Folder, None, true),
-                ("Library", Icon::Profiles, None, true),
-            ] {
-                if !visible {
-                    continue;
-                }
-                let a = inset(band(ui, 40.), 12.);
-                let res = click(ui, a, name, name);
-                if res.hovered() {
-                    ui.painter().rect_filled(a, 7, tone(ui, RAISED));
-                }
-                if res.has_focus() {
-                    outline(ui, a, BLUE);
-                }
-                icon(ui, a.left_center() + vec2(18., 0.), glyph, SUB);
-                label(
-                    ui,
-                    rest(a, 40.),
-                    name,
-                    body(),
-                    if res.hovered() { INK } else { SUB },
-                );
-                if res.clicked() {
-                    if let Some(tab) = target {
-                        if let Page::Key(p) = &self.page
-                            && let Some(key) = self.devices.get_mut(p)
-                        {
-                            key.board.lock();
-                            key.contact = None;
-                            if tab == Tab::Build {
-                                key.settings = true;
-                            } else {
-                                key.tab = tab;
-                            }
-                        }
-                    } else if glyph == Icon::Folder {
-                        self.opening = Some(Default::default());
-                    } else {
-                        if on_key && let Some(id) = self.selected_id().map(str::to_owned) {
-                            self.library.focus(id);
-                        }
-                        self.page = Page::Library;
-                    }
-                }
-            }
-            if self.report.is_some() {
-                let a = band(ui, 38.);
-                if link(ui, inset(a, 20.), "Recorded session") {
-                    self.page = Page::Report;
-                }
-            }
-            if !self.scan_error.is_empty() {
-                ui.colored_label(tone(ui, BAD), &self.scan_error);
-            }
-        });
+        self.sidebar_navigation(&mut list);
         let usb = inset(footer(r, 106.), 14.);
         line(ui, row(r, 0., r.height() - 106.));
         if let Some(key) = self.last.as_ref().and_then(|path| self.devices.get(path)) {
@@ -496,6 +445,10 @@ impl Desktop {
             return;
         }
         let content = self.shell(ui);
+        self.content(ui, content);
+        self.profile_picker(ui.ctx());
+    }
+    fn content(&mut self, ui: &mut Ui, content: Rect) {
         if matches!(self.page, Page::Key(_)) && self.prefs.view == View::Focus {
             self.focus_keys(ui, content);
         }
@@ -505,23 +458,8 @@ impl Desktop {
             }
             Page::Focus => self.empty_focus(ui, content),
             Page::Workbench => self.empty_workbench(ui, content),
-            Page::Library => {
-                let mut area = child(ui, "library", inset(content.shrink(16.), 8.));
-                if let Some(p) = egui::ScrollArea::vertical()
-                    .show(&mut area, |ui| self.library.show(ui))
-                    .inner
-                {
-                    self.select(p)
-                } else if let Some(picker) = self.library.profiles.take() {
-                    self.profiles = Some(picker);
-                } else if let Some(draft) = self.library.draft.take()
-                    && !self.draft.busy()
-                {
-                    self.draft = draft;
-                    self.draft.persistent = self.prefs.keep;
-                    self.page = Page::New;
-                }
-            }
+            Page::Library => self.show_section(ui, content, Section::Library),
+            Page::Recordings(_) => self.show_section(ui, content, Section::Recordings),
             Page::New => {
                 if let Some(key) = self
                     .last
@@ -562,6 +500,10 @@ impl Desktop {
                 }
             }
             Page::Key(p) => {
+                if let Some(section) = self.section() {
+                    self.show_section(ui, content, section);
+                    return;
+                }
                 let shortcuts = self.shortcuts(ui.ctx());
                 if let Some(key) = self.devices.get_mut(p) {
                     key.inspector.density(self.prefs.compact);
@@ -589,7 +531,6 @@ impl Desktop {
                             }
                         }
                     }
-                    self.key_settings(ui.ctx());
                     let pick = click(ui, heading, "switch-device", "Switch key")
                         .on_hover_text(switch_hint);
                     if pick.has_focus() {
@@ -608,7 +549,6 @@ impl Desktop {
             }
             Page::Report => self.recording(ui, content),
         }
-        self.profile_picker(ui.ctx());
     }
 }
 impl eframe::App for Desktop {

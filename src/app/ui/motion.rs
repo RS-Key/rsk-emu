@@ -86,6 +86,7 @@ pub(super) fn permitted(ctx: &Context) -> bool {
 
 #[derive(Clone, Copy)]
 struct Slide {
+    row: Option<Id>,
     from: Vec2,
     target: Vec2,
     start: f64,
@@ -100,15 +101,34 @@ impl Slide {
 
 /// Use offsets from the container so a resize never slides the control.
 pub(super) fn slide(ui: &Ui, id: Id, target: Vec2) -> Vec2 {
+    slide_to(ui, id, target, None)
+}
+
+pub(super) fn sidebar_row(ui: &Ui, selected: Option<(Id, Rect)>) -> Option<Rect> {
+    let id = ui.id().with("sidebar selection");
+    let Some((item, rect)) = selected else {
+        ui.data_mut(|d| d.remove::<Slide>(id));
+        return None;
+    };
+    let panel = ui.max_rect();
+    let target = vec2(rect.top() - panel.top(), rect.height());
+    let pos = slide_to(ui, id, target, Some(item));
+    Some(row(rect, pos.x - target.x, pos.y))
+}
+
+fn slide_to(ui: &Ui, id: Id, target: Vec2, row: Option<Id>) -> Vec2 {
     let time = ui.input(|i| i.time);
     let enabled = ui.style().animation_time > 0.;
     let pos = ui.ctx().data_mut(|d| {
         let slide = d.get_temp_mut_or_insert_with(id, || Slide {
+            row,
             from: target,
             target,
             start: time,
         });
-        if !enabled {
+        // Scrolling or resizing moves the same row. Only a change of
+        // selection should start a new transition.
+        if !enabled || row.is_some() && row == slide.row && slide.target != target {
             slide.from = target;
             slide.target = target;
         } else if slide.target != target {
@@ -116,6 +136,7 @@ pub(super) fn slide(ui: &Ui, id: Id, target: Vec2) -> Vec2 {
             slide.start = time;
             slide.target = target;
         }
+        slide.row = row;
         slide.sample(time)
     });
     if pos != target {

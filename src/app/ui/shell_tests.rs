@@ -267,7 +267,12 @@ fn discovery_opens_live_keys_in_focus_and_follows_the_last_one_out() {
 fn discovery_preserves_deliberate_navigation() {
     let mut desk = waiting();
     desk.report = Some(Default::default());
-    for page in [Page::Library, Page::New, Page::Report] {
+    for page in [
+        Page::Library,
+        Page::Recordings(Default::default()),
+        Page::New,
+        Page::Report,
+    ] {
         desk.page = page;
         desk.sync_running();
         assert!(!matches!(desk.page, Page::Key(_) | Page::Focus));

@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn output(path: Option<&Path>) -> Result<PathBuf> {
+pub(super) fn output(path: Option<&Path>) -> Result<PathBuf> {
     match path {
         Some(dir) => Ok(std::path::absolute(dir)?),
         None => Ok(library::root()?.join("recordings")),

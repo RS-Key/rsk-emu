@@ -100,18 +100,85 @@ impl Recording {
         }
     }
 
-    fn read(&mut self, ctx: &egui::Context, path: PathBuf) {
+    pub fn read(&mut self, ctx: &egui::Context, path: PathBuf) {
+        self.error.clear();
         self.load = Some(Job::spawn(ctx, move || {
             inspector::Inspector::from_report(&path)
         }));
     }
 
-    pub fn show(&mut self, ctx: &egui::Context) -> Option<inspector::Inspector> {
+    pub fn poll(&mut self) -> Option<inspector::Inspector> {
         if let Some(result) = Job::take(&mut self.load) {
             match result {
                 Ok(report) => return Some(report),
                 Err(e) => self.error = e.to_string(),
             }
+        }
+        None
+    }
+
+    pub fn busy(&self) -> bool {
+        self.load.is_some() || self.browse.is_some()
+    }
+
+    pub fn inline(&mut self, ui: &mut Ui, head: Rect) {
+        if let Some(result) = Job::take(&mut self.browse) {
+            match result {
+                Ok(Some(file)) => {
+                    self.read(ui.ctx(), PathBuf::from(&file));
+                    self.file = file;
+                }
+                Ok(None) => (),
+                Err(e) => self.error = e.to_string(),
+            }
+        }
+        let r = band(ui, 34.);
+        let mut slot = child(ui, "recording-path", head.union(r));
+        if self.busy() {
+            slot.disable();
+        }
+        let field = cell(r, 0., r.width() - 98.);
+        let response = input(
+            &mut slot,
+            field,
+            &mut self.file,
+            "Paste a path to a report folder, JSON file or ZIP archive",
+        );
+        let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        for (offset, name, kind) in [
+            (0., "Open file…", Kind::File),
+            (124., "Open folder…", Kind::Folder),
+        ] {
+            if button(
+                &mut slot,
+                cell(head, head.width() - 240. + offset, 116.),
+                name,
+                Icon::Folder,
+            )
+            .clicked()
+            {
+                self.browse = Some(browse(ui.ctx(), kind));
+            }
+        }
+        if self.file.is_empty() {
+            slot.disable();
+        }
+        if (control(&mut slot, tail(r, 90.), "Open", Icon::Arrow, PRIMARY).clicked() || enter)
+            && !self.busy()
+            && !self.file.is_empty()
+        {
+            self.read(ui.ctx(), PathBuf::from(&self.file));
+        }
+        if self.load.is_some() {
+            ui.label("Reading recording…");
+        } else if !self.error.is_empty() {
+            ui.colored_label(tone(ui, BAD), &self.error);
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> Option<inspector::Inspector> {
+        if let Some(report) = self.poll() {
+            return Some(report);
         }
         if let Some(result) = Job::take(&mut self.browse) {
             match result {
@@ -125,7 +192,7 @@ impl Recording {
             if modal_title(ui, "Open recording") {
                 self.closed = true;
             }
-            ui.add_enabled_ui(self.load.is_none() && self.browse.is_none(), |ui| {
+            ui.add_enabled_ui(!self.busy(), |ui| {
                 ui.add_space(8.);
                 ui.label("Choose a report folder, JSON file or ZIP archive.");
                 let field = band(ui, 34.);

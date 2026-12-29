@@ -79,7 +79,11 @@ pub(super) fn raw(ui: &mut Ui, name: &str, v: &Value) {
     }
 }
 fn pair(ui: &mut Ui, name: &str, data: &str, small_row: bool) {
-    let r = inset(band(ui, if small_row { 27. } else { 36. }), 16.);
+    let r = if small_row {
+        inset(band(ui, 27.), 16.)
+    } else {
+        band(ui, 32.)
+    };
     let w = if small_row {
         (r.width() * 0.43).min(170.)
     } else {
@@ -126,7 +130,7 @@ pub(super) fn summary(ui: &mut Ui, d: &mut Device, r: Rect) {
     let head = row(r, 0., 40.);
     header(ui, head, "Device summary");
     if link(ui, tail(inset(head, 16.), 80.), "Inspect") {
-        d.tab = Tab::Build;
+        d.tab = Tab::Settings;
     }
     let s = &d.status;
     let mut body = child(ui, "summary", below(r, 40.));
@@ -143,26 +147,34 @@ pub(super) fn summary(ui: &mut Ui, d: &mut Device, r: Rect) {
         }
     });
 }
-pub(super) fn show(ui: &mut Ui, s: &Value, r: Rect) {
+fn device_and_build(ui: &mut Ui, s: &Value) {
     let b = &s["build"];
-    let mid = r.width() * 0.5;
-    let left = cell(r, 0., mid);
-    let right = rest(r, mid);
-    header(ui, row(left, 0., 40.), "Device");
-    header(ui, row(right, 0., 40.), "Build");
-    let mut device = child(ui, "device", below(left, 40.));
-    egui::ScrollArea::vertical().show(&mut device, |ui| {
-        ui.add_space(8.);
+    let input = if s["bootloader"] == true {
+        "Disabled in BOOTSEL"
+    } else if s["panel"] == true {
+        "Touchscreen"
+    } else if b["presence"] == "auto" {
+        "Auto-confirm (test only)"
+    } else {
+        "Manual BOOT"
+    };
+    pair(ui, "Board", board(s), false);
+    pair(ui, "Input", input, false);
+    pair(ui, "Transport", &transport(s), false);
+    pair(ui, "USB interfaces", &interfaces(s), false);
+    pair(ui, "RS-Key revision", &value(&b["revision"]), false);
+    pair(ui, "Source", &value(&b["source"]), false);
+    pair(ui, "Build ID", &value(&b["build_id"]), false);
+    ui.add_space(8.);
+    ui.collapsing("Device details", |ui| {
         pair(ui, "Session", &value(&s["session"]), false);
         pair(ui, "Backend", backend(s), false);
-        pair(ui, "Board", &value(&b["board"]), false);
+        pair(ui, "Board ID", &value(&b["board"]), false);
         if s["bootloader"] == true {
             pair(ui, "Mode", "BOOTSEL", false);
         } else {
             pair(ui, "Presence", &value(&b["presence"]), false);
         }
-        pair(ui, "Transport", &transport(s), false);
-        pair(ui, "USB interfaces", &interfaces(s), false);
         pair(ui, "Attachment", &value(&s["attachment"]), false);
         if s["bootloader"] == true {
             let (vid, pid) = profile::BOOTSEL_IDS;
@@ -186,20 +198,15 @@ pub(super) fn show(ui: &mut Ui, s: &Value, r: Rect) {
             pair(ui, name, &value(&s[k]), false);
         }
     });
-    let mut build = child(ui, "build", below(right, 40.));
-    egui::ScrollArea::vertical().show(&mut build, |ui| {
-        ui.add_space(8.);
+    ui.collapsing("Build details", |ui| {
         for (name, k) in [
             ("Emulator version", "version"),
             ("Emulator revision", "emulator_revision"),
-            ("RS-Key revision", "revision"),
-            ("Source", "source"),
             ("Local changes", "modified"),
             ("Source SHA-256", "source_hash"),
             ("Worker SHA-256", "worker_hash"),
             ("Target", "target"),
             ("Control API", "control_api"),
-            ("Build ID", "build_id"),
             ("Requested revision", "requested_revision"),
             ("Requested features", "features"),
             ("Active features", "enabled"),
@@ -207,151 +214,84 @@ pub(super) fn show(ui: &mut Ui, s: &Value, r: Rect) {
         ] {
             pair(ui, name, &value(&b[k]), false);
         }
-        ui.add_space(12.);
-        egui::Frame::NONE
-            .inner_margin(16)
-            .show(ui, |ui| raw(ui, "Raw build metadata", b));
+        raw(ui, "Raw build metadata", b);
     });
-    vertical(ui, left);
 }
 
 impl Desktop {
-    pub(super) fn key_settings(&mut self, ctx: &egui::Context) {
-        let Some(d) = self
-            .last
-            .as_ref()
-            .and_then(|path| self.devices.get_mut(path))
-        else {
+    pub(super) fn key_settings(&mut self, ui: &mut Ui) {
+        let Page::Key(path) = &self.page else { return };
+        let Some(d) = self.devices.get_mut(path) else {
             return;
         };
-        if !d.settings {
-            return;
-        }
-        let mut library = None;
-        let mut build = false;
-        let modal = dialog(ctx, ("key-settings", &d.path)).show(ctx, |ui| {
-            ui.set_width(562.);
-            if modal_title(ui, &format!("Key settings · {}", d.name())) {
-                d.settings = false;
-            }
-            let connection = band(ui, 38.);
-            workspace::connection(ui, d, connection);
-            ui.spacing_mut().item_spacing.y = 0.;
-            egui::ScrollArea::vertical()
-                .max_height((ctx.screen_rect().height() - 260.).min(380.))
-                .show(ui, |ui| {
-                    let s = &d.status;
-                    for (field, val) in [
-                        ("Board", board(s).to_owned()),
-                        ("USB", interfaces(s)),
-                        ("Transport", transport(s)),
-                        ("Firmware", value(&s["build"]["revision"])),
-                        ("Source", value(&s["build"]["source"])),
-                        (
-                            "Input",
-                            if s["bootloader"] == true {
-                                "Disabled in BOOTSEL".into()
-                            } else if s["panel"] == true {
-                                "Touchscreen".into()
-                            } else if s["build"]["presence"] == "auto" {
-                                "Auto-confirm (test only)".into()
-                            } else {
-                                "Manual BOOT".into()
-                            },
-                        ),
-                    ] {
-                        pair(ui, field, &val, true);
+        let buttons = d.status["panel"] == false && !super::board::display_model(&d.status);
+        let bootsel = d.active() && session::enabled(&d.status, "bootsel");
+        if buttons || bootsel {
+            sections::panel(ui, "Board controls", |ui, _| {
+                if buttons {
+                    let a = band(ui, 56.);
+                    label(ui, a, "Button board", body(), INK);
+                    let mut pico = d.board.pico.unwrap_or(self.prefs.pico);
+                    let old = pico;
+                    dropdown(
+                        ui,
+                        field_rect(a, 208.),
+                        "button-board",
+                        if pico { "Token2 Pico" } else { "RP2350-One" },
+                        |ui| {
+                            ui.selectable_value(&mut pico, false, "RP2350-One");
+                            ui.selectable_value(&mut pico, true, "Token2 Pico");
+                        },
+                    );
+                    if old != pico {
+                        d.board.lock();
+                        d.board.pico = Some(pico);
                     }
-                    ui.add_space(12.);
-                    let edge = band(ui, 1.);
-                    line(ui, edge);
-                    if s["panel"] == false && !super::board::display_model(s) {
+
+                    if d.status["bootloader"] != true {
                         let a = band(ui, 56.);
-                        label(ui, a, "Button board", body(), INK);
-                        let mut pico = d.board.pico.unwrap_or(self.prefs.pico);
-                        let old = pico;
-                        dropdown(
-                            ui,
-                            field_rect(a, 208.),
-                            "button-board",
-                            if pico { "Token2 Pico" } else { "RP2350-One" },
-                            |ui| {
-                                ui.selectable_value(&mut pico, false, "RP2350-One");
-                                ui.selectable_value(&mut pico, true, "Token2 Pico");
-                            },
-                        );
-                        if old != pico {
-                            d.board.lock();
-                            d.board.pico = Some(pico);
-                        }
-                        line(ui, a);
-                        if d.status["bootloader"] != true {
-                            let a = band(ui, 56.);
-                            label(ui, a, "Board LED", body(), INK);
-                            if button(
-                                ui,
-                                tail(a, 128.).shrink2(vec2(0., 11.)),
-                                "Configure",
-                                Icon::Light,
-                            )
-                            .clicked()
-                            {
-                                d.settings = false;
-                                d.board.edit_led();
-                            }
-                            line(ui, a);
-                        }
-                    }
-                    if d.active() && session::enabled(&d.status, "bootsel") {
-                        let a = band(ui, 56.);
-                        label(ui, a, "USB bootloader", body(), INK);
-                        let mut button_ui = child(ui, "bootsel", a);
-                        if !d.can("bootsel") {
-                            button_ui.disable();
-                        }
+                        label(ui, a, "Board LED", body(), INK);
                         if button(
-                            &mut button_ui,
-                            tail(a, 154.).shrink2(vec2(0., 11.)),
-                            "Enter BOOTSEL",
-                            Icon::Usb,
+                            ui,
+                            tail(a, 128.).shrink2(vec2(0., 11.)),
+                            "Configure",
+                            Icon::Light,
                         )
                         .clicked()
                         {
-                            d.settings = false;
-                            d.confirm = Some(workspace::Destructive::Bootsel);
-                        }
-                        line(ui, a);
-                    }
-                    if let Some(id) = d.status["device_id"].as_str() {
-                        let a = band(ui, 56.);
-                        label(ui, a, "Saved device", body(), INK);
-                        if link(ui, tail(a, 146.), "Manage in library") {
-                            library = Some(id.to_owned());
+                            d.board.edit_led();
                         }
                     }
-                });
-            ui.add_space(12.);
-            let a = band(ui, 35.);
-            if link(ui, cell(a, 0., 114.), "Device & build") {
-                build = true;
-            }
-            if control(ui, tail(a, 74.), "Done", Icon::None, PRIMARY).clicked() {
-                d.settings = false;
-            }
-        });
-        if modal.should_close() {
-            d.settings = false;
+                }
+                if bootsel {
+                    let a = band(ui, 56.);
+                    label(ui, a, "USB bootloader", body(), INK);
+                    let mut button_ui = child(ui, "bootsel", a);
+                    if !d.can("bootsel") {
+                        button_ui.disable();
+                    }
+                    if button(
+                        &mut button_ui,
+                        tail(a, 154.).shrink2(vec2(0., 11.)),
+                        "Enter BOOTSEL",
+                        Icon::Usb,
+                    )
+                    .clicked()
+                    {
+                        d.confirm = Some(workspace::Destructive::Bootsel);
+                    }
+                }
+            });
         }
-        if let Some(id) = library {
-            d.settings = false;
-            self.library.focus(id);
-            self.page = Page::Library;
-        } else if build {
-            d.settings = false;
-            self.switch_view(View::Workbench);
-            if let Some(key) = self.last.as_ref().and_then(|p| self.devices.get_mut(p)) {
-                key.tab = Tab::Build;
+        let mut library = false;
+        sections::panel(ui, "Device & build", |ui, head| {
+            if d.status["device_id"].is_string() {
+                library = link(ui, tail(head, 146.), "Manage in library");
             }
+            device_and_build(ui, &d.status);
+        });
+        if library {
+            self.open_section(Section::Library);
         }
     }
 }

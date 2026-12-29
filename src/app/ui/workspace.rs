@@ -18,7 +18,7 @@ impl Destructive {
             Self::Restore => ("Restore initial state", "restore"),
         }
     }
-    fn confirm(self, d: &mut Device, ctx: &egui::Context) {
+    pub(super) fn confirm(self, d: &mut Device, ctx: &egui::Context) {
         let (name, op) = self.action();
         let message = match self {
             Self::Bootsel => concat!(
@@ -102,7 +102,7 @@ fn menu_item(ui: &mut Ui, name: &str, glyph: Icon, danger: bool) -> bool {
     res.clicked()
 }
 
-pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
+pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect, view: View) -> f32 {
     let mut x = r.width();
     if d.active() {
         let menu = tail(r, 34.);
@@ -112,12 +112,8 @@ pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
             ui.set_width(220.);
             ui.spacing_mut().interact_size.y = 34.;
             ui.style_mut().visuals.button_frame = false;
-            if menu_item(ui, "Tests & recordings", Icon::Test, false) {
+            if view == View::Focus && menu_item(ui, "Tests", Icon::Test, false) {
                 d.tab = Tab::Tests;
-                ui.close();
-            }
-            if menu_item(ui, "Device & build", Icon::Chip, false) {
-                d.tab = Tab::Build;
                 ui.close();
             }
             if compact {
@@ -135,7 +131,9 @@ pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
                     }
                 }
             }
-            ui.separator();
+            if compact || view == View::Focus {
+                ui.separator();
+            }
             if let Some(controller) = d.status["controller"].as_str() {
                 ui.label(format!("Input held by {controller}"));
                 if ui.button("Take control").clicked() {
@@ -306,9 +304,9 @@ pub(super) fn heading(ui: &Ui, d: &Device, r: Rect, font: egui::FontId) -> Rect 
 pub(super) fn toolbar(ui: &mut Ui, d: &mut Device, r: Rect) -> Rect {
     line(ui, r);
     let a = inset(row(r, 16., 35.), 24.);
-    let mut x = actions(ui, d, a);
+    let mut x = actions(ui, d, a, View::Workbench);
     let w = 150.;
-    if x > w + 350. && d.active() && d.tab != Tab::Tests {
+    if x > w + 350. && d.active() {
         let b = cell(a, x - w, w);
         if d.recording() {
             capture::stop(ui, d, b);
@@ -328,7 +326,7 @@ pub(super) fn toolbar(ui: &mut Ui, d: &mut Device, r: Rect) -> Rect {
     connection(ui, d, cell(a, head.width() + 34., x - head.width() - 42.));
     head
 }
-fn pending(ui: &mut Ui, d: &mut Device, r: Rect) {
+pub(super) fn pending(ui: &mut Ui, d: &mut Device, r: Rect) {
     fill(ui, r, ALERT);
     fill(ui, cell(r, 0., 2.), AMBER);
     icon(ui, r.left_center() + vec2(30., 0.), Icon::Alert, AMBER);
@@ -379,53 +377,6 @@ fn pending(ui: &mut Ui, d: &mut Device, r: Rect) {
 pub(super) fn response(ui: &mut Ui, d: &mut Device, r: Rect, shortcuts: bool) {
     if let Some(prompt) = buttons::Row::prompt(d) {
         prompt.show(ui, d, r, shortcuts);
-    }
-}
-fn tabs(ui: &mut Ui, d: &mut Device, r: Rect) {
-    line(ui, r);
-    let mut x = 24.;
-    for (tab, name) in [
-        (Tab::Workspace, "Board"),
-        (Tab::Events, "Events"),
-        (Tab::Build, "Device & build"),
-        (Tab::Tests, "Tests & recordings"),
-    ] {
-        let text = if tab == Tab::Events {
-            format!("{name}  {}", d.inspector.len())
-        } else {
-            name.into()
-        };
-        let w = ui
-            .painter()
-            .layout_no_wrap(text.clone(), body(), INK)
-            .size()
-            .x;
-        let a = cell(r, x, w);
-        let res = click(ui, a, name, name);
-        if res.clicked() && tab != d.tab {
-            d.inspector.reveal();
-            d.board.lock();
-            d.tab = tab;
-            d.contact = None;
-        }
-        if d.tab == tab {
-            fill(ui, footer(a, 2.), BLUE);
-        }
-        if res.has_focus() {
-            outline(ui, a, BLUE);
-        }
-        label(
-            ui,
-            a,
-            &text,
-            body(),
-            if d.tab == tab || res.hovered() {
-                INK
-            } else {
-                SUB
-            },
-        );
-        x += w + 24.;
     }
 }
 pub(super) fn input_id(d: &Device) -> (Option<&str>, Option<u64>, Option<u64>) {
@@ -541,7 +492,7 @@ pub(super) fn notices(ui: &mut Ui, d: &mut Device, mut area: Rect) -> Rect {
     }
     let series = &d.status["series"];
     let mut tasks = Vec::new();
-    if d.tab != Tab::Workspace && d.recording() {
+    if !matches!(d.tab, Tab::Workspace | Tab::Tests) && d.recording() {
         tasks.push(String::from("Recording"));
     }
     if d.active() && series.is_object() {
@@ -585,35 +536,12 @@ pub(super) fn show(
     }
     let head = toolbar(ui, d, row(r, 0., 68.));
     let mut area = below(r, 68.);
-    if d.state() == State::Waiting && (d.tab != Tab::Workspace || d.status["panel"] == true) {
+    if d.state() == State::Waiting && d.status["panel"] == true {
         pending(ui, d, row(area, 0., 68.));
         area = below(area, 68.);
     }
     let area = notices(ui, d, area);
-    let a = if d.tab == Tab::Workspace {
-        area
-    } else {
-        tabs(ui, d, row(area, 0., 40.));
-        below(area, 40.)
-    };
-    let mut page = child(ui, ("tab", d.tab as u8), a);
-    match d.tab {
-        Tab::Workspace => workspace(&mut page, d, a, prefs, keys),
-        Tab::Events => d.inspector.show(&mut page),
-        Tab::Build => {
-            if d.active() {
-                metadata::show(&mut page, &d.status, a);
-            } else {
-                warning(
-                    &mut page,
-                    row(a, 0., 28.),
-                    "Last known device and build information",
-                );
-                metadata::show(&mut page, &d.status, below(a, 28.));
-            }
-        }
-        Tab::Tests => tests_tab::show(&mut page, d, a),
-    }
+    workspace(&mut child(ui, "workspace", area), d, area, prefs, keys);
     if let Some(item) = d.confirm {
         item.confirm(d, ui.ctx());
     }

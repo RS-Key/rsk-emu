@@ -55,6 +55,34 @@ enum Selection {
     Saved(String),
 }
 
+#[derive(Default)]
+struct Highlight {
+    target: Option<(egui::Id, Rect)>,
+    clicked: bool,
+}
+
+impl Highlight {
+    fn track(&mut self, res: &egui::Response, active: bool) -> bool {
+        // A click can precede the old selection in the same frame.
+        if res.clicked() || active && !self.clicked {
+            self.target = Some((res.id, res.rect));
+            self.clicked = res.clicked();
+        }
+        res.clicked()
+    }
+}
+
+fn hover(ui: &Ui, r: Rect, res: &egui::Response, active: bool) {
+    let hover = motion(ui, res.id, !active && (res.hovered() || res.has_focus()));
+    if !active && hover > 0. {
+        ui.painter()
+            .rect_filled(r, 8, tone(ui, RAISED).gamma_multiply(hover));
+    }
+    if res.has_focus() {
+        outline(ui, r, BLUE);
+    }
+}
+
 fn heading(ui: &mut Ui, title: &str, count: usize) {
     let r = inset(band(ui, 36.), 16.);
     label(ui, r, title, small(), SUB);
@@ -69,16 +97,10 @@ fn item(
     state: (&str, egui::Color32),
     active: bool,
     id: &str,
-) -> bool {
+) -> egui::Response {
     let r = inset(band(ui, 65.), 10.).shrink2(vec2(0., 1.));
     let res = click(ui, r, id, name);
-    if active || res.hovered() {
-        ui.painter()
-            .rect_filled(r, 8, tone(ui, if active { PICK } else { RAISED }));
-    }
-    if res.has_focus() {
-        outline(ui, r, BLUE);
-    }
+    hover(ui, r, &res, active);
     let sym = if board::display_model(details)
         || details["board"].as_str().is_some_and(|b| b != "default")
     {
@@ -133,14 +155,15 @@ fn item(
         badge(ui, status, color, caption_text);
     }
     res.on_hover_text(format!("{name}\n{id}\n{caption}"))
-        .clicked()
 }
 
 impl Desktop {
     pub(super) fn selected_id(&self) -> Option<&str> {
         match &self.page {
             Page::Key(p) => self.devices.get(p)?.status["device_id"].as_str(),
-            Page::Library | Page::Focus | Page::Workbench => self.library.selected_device(),
+            Page::Library | Page::Focus | Page::Workbench | Page::Recordings(_) => {
+                self.library.selected_device()
+            }
             _ => None,
         }
     }
@@ -199,7 +222,7 @@ impl Desktop {
                     return false;
                 }
             }
-            Page::Library | Page::New => return false,
+            Page::Library | Page::Recordings(_) | Page::New => return false,
         }
         if let Some(key) = self.running() {
             self.select(key.path.clone());
@@ -226,7 +249,122 @@ impl Desktop {
         self.saved.as_array().map(Vec::as_slice).unwrap_or_default()
     }
 
+    pub(super) fn sidebar_navigation(&mut self, ui: &mut Ui) {
+        // Keep room for a saved and a temporary key at the minimum window height.
+        let (row_height, divider_height) = if ui.available_height() < 430. {
+            (34., 18.)
+        } else {
+            (40., 27.)
+        };
+        let report = if self.report.is_some() { 38. } else { 0. };
+        let height = ui.available_height()
+            - divider_height
+            - row_height * Section::ALL.len() as f32
+            - report;
+        // Reserve the background before either group paints its labels.
+        let background = ui.painter().add(egui::Shape::Noop);
+        let keys = egui::ScrollArea::vertical()
+            .max_height(height)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let current = self.key_rows(ui);
+                if !self.scan_error.is_empty() {
+                    ui.colored_label(tone(ui, BAD), &self.scan_error);
+                }
+                current
+            });
+        let mut selection = Highlight::default();
+        let divider = band(ui, divider_height);
+        line(
+            ui,
+            inset(row(divider, 0., (divider_height / 2.).ceil()), 12.),
+        );
+
+        let key = match &self.page {
+            Page::Key(path) => self.devices.get(path).filter(|d| d.active()),
+            _ => self.running(),
+        };
+        let selected = self.section();
+        let mut chosen = None;
+        for section in Section::ALL {
+            let (name, glyph) = section.label();
+            let r = inset(band(ui, row_height), 10.).shrink2(vec2(0., 1.));
+            let mut entry = child(ui, section, r);
+            let per_key = matches!(
+                section,
+                Section::Settings | Section::Events | Section::Tests
+            );
+            if per_key && key.is_none() {
+                entry.disable();
+            }
+            let mut res = click(&mut entry, r, "open", name);
+            if per_key {
+                res = match key {
+                    Some(d) => res.on_hover_ui(|ui| {
+                        ui.label(format!("{name} · {}", d.name()));
+                    }),
+                    None => res.on_disabled_hover_text("Start a key to use this action."),
+                };
+            }
+            let active = Some(section) == selected;
+            hover(&entry, r, &res, active);
+            let color = if active {
+                BLUE
+            } else if res.hovered() || res.has_focus() {
+                INK
+            } else {
+                SUB
+            };
+            icon(
+                &entry,
+                r.left_center() + vec2(20., 0.),
+                glyph,
+                if res.hovered() { BLUE } else { color },
+            );
+            label(&entry, rest(r, 41.), name, body(), color);
+            if section == Section::Events
+                && let Some(d) = key
+            {
+                counter(
+                    &entry,
+                    tail(inset(r, 12.), 38.),
+                    &d.inspector.len().to_string(),
+                );
+            }
+            if selection.track(&res, active) {
+                chosen = Some(section);
+            }
+        }
+        let target = selection.target.or_else(|| {
+            let (id, rect) = keys.inner?;
+            let visible = rect.intersect(keys.inner_rect);
+            visible.is_positive().then_some((id, visible))
+        });
+        if let Some(r) = motion::sidebar_row(ui, target) {
+            ui.painter()
+                .set(background, egui::Shape::rect_filled(r, 8, tone(ui, PICK)));
+        }
+        if let Some(section) = chosen {
+            self.open_section(section);
+        }
+        if self.report.is_some() {
+            let a = band(ui, report);
+            if link(ui, inset(a, 20.), "Recorded session") {
+                self.page = Page::Report;
+            }
+        }
+    }
+
     pub(super) fn key_list(&mut self, ui: &mut Ui) {
+        let background = ui.painter().add(egui::Shape::Noop);
+        if let Some((_, r)) = self.key_rows(ui) {
+            ui.painter()
+                .set(background, egui::Shape::rect_filled(r, 8, tone(ui, PICK)));
+        }
+    }
+
+    fn key_rows(&mut self, ui: &mut Ui) -> Option<(egui::Id, Rect)> {
+        let mut selection = Highlight::default();
         let saved = self.saved_keys();
         let mut chosen = None;
         if !saved.is_empty() {
@@ -237,15 +375,17 @@ impl Desktop {
             let live = self.live(id);
             let name = v["name"].as_str().unwrap_or_default();
             let state = live.map_or_else(|| idle(v), |d| d.state().caption());
-            if item(
+            let active = self.selected_id() == Some(id);
+            let res = item(
                 ui,
                 name,
                 live.map_or(v, |d| &d.status),
                 live.and_then(|d| d.board.pico).unwrap_or(self.prefs.pico),
                 state,
-                self.selected_id() == Some(id),
+                active,
                 id,
-            ) {
+            );
+            if selection.track(&res, active) {
                 chosen = Some(match live {
                     Some(d) => Selection::Live(d.path.clone()),
                     None => Selection::Saved(id.to_owned()),
@@ -266,27 +406,37 @@ impl Desktop {
             }
             heading(ui, title, count);
             for d in group {
-                if item(
+                let active = self.current(&d.path);
+                let res = item(
                     ui,
                     d.name(),
                     &d.status,
                     d.board.pico.unwrap_or(self.prefs.pico),
                     d.state().caption(),
-                    self.current(&d.path),
+                    active,
                     &d.path.to_string_lossy(),
-                ) {
+                );
+                if selection.track(&res, active) {
                     chosen = Some(Selection::Live(d.path.clone()));
                 }
             }
         }
         match chosen {
-            Some(Selection::Live(path)) => self.select(path),
+            Some(Selection::Live(path)) => {
+                if self.prefs.view == View::Workbench
+                    && let Some(d) = self.devices.get_mut(&path)
+                {
+                    d.tab = Tab::Workspace;
+                }
+                self.select(path);
+            }
             Some(Selection::Saved(id)) => {
                 self.library.focus(id);
                 self.page = Page::Library;
             }
             None => {}
         }
+        selection.target
     }
 }
 

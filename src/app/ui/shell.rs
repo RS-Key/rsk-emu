@@ -149,7 +149,6 @@ impl Desktop {
         d.capture.pause();
         d.board.lock();
         d.confirm = None;
-        d.settings = false;
         d.contact = None;
         d.tab = Tab::Workspace;
         self.page = Page::Key(path);
@@ -173,7 +172,7 @@ impl Desktop {
         let strip = strip.shrink2(vec2(0., 4.));
         let selected = match self.page {
             Page::Focus => Some(View::Focus),
-            Page::Workbench | Page::Library => Some(View::Workbench),
+            Page::Workbench | Page::Library | Page::Recordings(_) => Some(View::Workbench),
             Page::Key(_) => Some(self.prefs.view),
             Page::Report => Some(View::Timeline),
             _ => None,
@@ -250,7 +249,7 @@ impl Desktop {
             && !self
                 .devices
                 .values()
-                .any(|d| d.settings || d.confirm.is_some() || d.board.modal())
+                .any(|d| d.confirm.is_some() || d.board.modal())
     }
     fn footer(&mut self, ui: &mut Ui, r: Rect) {
         fill(ui, r, BG);
@@ -290,7 +289,7 @@ impl Desktop {
                 ui.close();
             }
             if ui.button("Open recording…").clicked() {
-                self.opening = Some(Default::default());
+                self.open_section(Section::Recordings);
                 ui.close();
             }
         });
@@ -400,8 +399,10 @@ impl Desktop {
             }
             main = below(main, 30.);
         }
-        if matches!(self.page, Page::Library | Page::Workbench)
-            || matches!(self.page, Page::Key(_)) && self.prefs.view == View::Workbench
+        if matches!(
+            self.page,
+            Page::Library | Page::Recordings(_) | Page::Workbench
+        ) || matches!(self.page, Page::Key(_)) && self.prefs.view == View::Workbench
         {
             let width = (r.width() * 0.17).clamp(204., 276.).round();
             self.sidebar(ui, cell(main, 0., width));
