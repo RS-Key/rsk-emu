@@ -131,8 +131,8 @@ jobs:
         run: |
           src=$(python3 packaging/firmware.py)
           work=$(mktemp -d)
-          nix build "github:RS-Key/python-rs-key-sdk/3c5a02c19ea5f47e610c9efd8ac21c24d8acdf10#rs-key-sdk^dist" -o "$work/sdk-wheel"
-          nix build "github:RS-Key/typescript-rs-key-sdk/8c8565c4089a298c35d1ce4c9576796c2cca9589#typescript-rs-key-sdk^dist" -o "$work/sdk-node"
+          nix build "github:RS-Key/python-rs-key-sdk/62567c54906cc8eb4d7ad65b20323c6e52b11f3e#rs-key-sdk^dist" -o "$work/sdk-wheel"
+          nix build "github:RS-Key/typescript-rs-key-sdk/b974e88dc5c63e1e0c2f2ce7a07709f6418163c9#typescript-rs-key-sdk^dist" -o "$work/sdk-node"
           cp tests/clients/library_check.{py,mjs} "$src/tests/compat/contracts/library.json" "$work/"
           export PATH="$work/venv/bin:$PWD/target/rsk-emu:$PATH"
           cd "$work"
@@ -168,7 +168,7 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         with:
           repository: RS-Key/demo
-          ref: bcdb1a9b6f0fc44d34c301528791e8721a762c3b
+          ref: 15baebb512f1c4b4d4222be618eb0da5cc0f9f2f
           path: target/playground
           persist-credentials: false
       - name: Check Playground bindings, CTAP trace, PRF and largeBlob

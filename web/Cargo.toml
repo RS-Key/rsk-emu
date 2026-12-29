@@ -15,10 +15,10 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 rsk-emu-chip = { path = "../chip" }
-rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "819ef884fcb9e9791c96bfca83dc9a00b2630162" }
-rsk-fido = { git = "https://github.com/RS-Key/RS-Key", rev = "819ef884fcb9e9791c96bfca83dc9a00b2630162" }
-rsk-secret = { git = "https://github.com/RS-Key/RS-Key", rev = "819ef884fcb9e9791c96bfca83dc9a00b2630162" }
-rsk-usb = { git = "https://github.com/RS-Key/RS-Key", rev = "819ef884fcb9e9791c96bfca83dc9a00b2630162" }
+rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "890c234ced18eab3dd3fbe64681af6ddb9110acb" }
+rsk-fido = { git = "https://github.com/RS-Key/RS-Key", rev = "890c234ced18eab3dd3fbe64681af6ddb9110acb" }
+rsk-secret = { git = "https://github.com/RS-Key/RS-Key", rev = "890c234ced18eab3dd3fbe64681af6ddb9110acb" }
+rsk-usb = { git = "https://github.com/RS-Key/RS-Key", rev = "890c234ced18eab3dd3fbe64681af6ddb9110acb" }
 minicbor = { version = "2.3", features = ["std"] }
 # The JavaScript boundary, so that this crate writes no `unsafe` of its own. The
 # version must equal the wasm-bindgen CLI used for the page.
@@ -39,6 +39,6 @@ panic = "abort"
 # The device's own vendored curves, as in the root workspace. They need 32-bit
 # limbs on a 32-bit target, so a wasm32 build sets `--cfg cpubits="32"`.
 [patch.crates-io]
-crypto-bigint = { git = "https://github.com/RS-Key/RS-Key", rev = "819ef884fcb9e9791c96bfca83dc9a00b2630162" }
-p256 = { git = "https://github.com/RS-Key/RS-Key", rev = "819ef884fcb9e9791c96bfca83dc9a00b2630162" }
-p384 = { git = "https://github.com/RS-Key/RS-Key", rev = "819ef884fcb9e9791c96bfca83dc9a00b2630162" }
+crypto-bigint = { git = "https://github.com/RS-Key/RS-Key", rev = "890c234ced18eab3dd3fbe64681af6ddb9110acb" }
+p256 = { git = "https://github.com/RS-Key/RS-Key", rev = "890c234ced18eab3dd3fbe64681af6ddb9110acb" }
+p384 = { git = "https://github.com/RS-Key/RS-Key", rev = "890c234ced18eab3dd3fbe64681af6ddb9110acb" }
