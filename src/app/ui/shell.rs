@@ -237,6 +237,7 @@ impl Desktop {
     }
     fn bindings_enabled(&self, ctx: &egui::Context) -> bool {
         self.prefs.shortcuts
+            && !self.closing.active()
             && !self.help.active()
             && self.settings.is_none()
             && self.profiles.is_none()

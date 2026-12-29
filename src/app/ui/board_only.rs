@@ -167,6 +167,7 @@ impl Desktop {
         if let Page::Key(path) = &self.page
             && let Some(d) = self.devices.get_mut(path)
             && d.board.only
+            && d.active()
         {
             let (kind, _) = board::face(
                 board::display_model(&d.status),
@@ -183,7 +184,7 @@ impl Desktop {
             window.pin_button(ui, cell(actions, 0., 32.), &mut self.prefs.board_only);
             let back = tail(actions, 32.);
             let exit = tool(ui, back, "Show full interface (Esc)", Icon::Expand).clicked()
-                || ui.input(|i| i.focused) && shortcuts::LOCK.tapped(ui.ctx())
+                || ui.is_enabled() && ui.input(|i| i.focused) && shortcuts::LOCK.tapped(ui.ctx())
                 || keys && shortcuts::BOARD_ONLY.tapped(ui.ctx());
             let mut area = below(bounds, TOOLBAR);
             if d.temporary() {

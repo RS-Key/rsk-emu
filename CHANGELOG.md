@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+- Closing the desktop or **Board only** offers one choice for all listed
+  temporary keys. Keep them running in the background or stop them and
+  delete their credentials. Saved devices and explicit stores keep running.
+  The desktop opens at full size when no key is running.
+- Desktop and key startup remove abandoned temporary state from this
+  version after checking the store locks. Older unmarked folders stay intact.
+
 - Expand a row in **Library** to preview a device, snapshot or profile
   and use its actions. **More** includes rename and delete. Import files
   from the toolbar. Restore a snapshot by selecting a stopped device.

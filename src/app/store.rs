@@ -8,6 +8,8 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tempfile::TempDir;
 
+pub(super) mod disposable;
+
 pub(super) fn temporary() -> tempfile::Builder<'static, 'static> {
     let builder = tempfile::Builder::new();
     #[cfg(unix)]
@@ -172,16 +174,16 @@ pub fn snapshot(source: &Path, dest: &Path, stopping: &AtomicBool) -> Result<Val
     Ok(json!({"snapshot":dest}))
 }
 
-pub(super) struct Restore {
+pub(super) struct Disposable {
     guard: File,
     directory: TempDir,
 }
 
 pub struct Workspace {
-    _temp: TempDir,
     _lock: File,
+    _temp: Option<TempDir>,
     pub root: PathBuf,
-    baseline: Option<TempDir>,
+    baseline: Option<Disposable>,
 }
 pub(super) const SESSION: &str = ".rsk-session";
 
@@ -212,14 +214,12 @@ impl Workspace {
     }
 
     pub fn open(args: &NewKey, build: &profile::Build) -> Result<Self> {
-        let temp = temporary().prefix("rsk-").tempdir()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700))?;
-        }
-        let root = args.store.clone().unwrap_or_else(|| temp.path().to_owned());
-        let guard = lock(&root)?;
+        let (root, guard, temp) = if let Some(root) = &args.store {
+            (root.clone(), lock(root)?, None)
+        } else {
+            let Disposable { guard, directory } = Disposable::new("rsk-")?;
+            (directory.path().to_owned(), guard, Some(directory))
+        };
         let backend = args.backend.name();
         let filename = format!("{backend}.store");
         let existing = root.join(".build.json").exists()
@@ -312,27 +312,19 @@ impl Workspace {
         Ok(())
     }
     pub fn freeze(&mut self) -> Result<()> {
-        let tmp = temporary().prefix("rsk-base-").tempdir()?;
-        copy_state(&self.root, tmp.path())?;
-        self.baseline = Some(tmp);
+        self.baseline = Some(Disposable::copy("rsk-base-", &self.root)?);
         Ok(())
     }
-    pub fn prepare_restore(&self) -> Result<Restore> {
+    pub fn prepare_restore(&self) -> Result<Disposable> {
         let initial = self
             .baseline
             .as_ref()
             .context("only disposable keys can restore")?;
-        let tmp = temporary().prefix("rsk-copy-").tempdir()?;
-        let guard = lock(tmp.path())?;
-        copy_state(initial.path(), tmp.path())?;
-        Ok(Restore {
-            guard,
-            directory: tmp,
-        })
+        Disposable::copy("rsk-copy-", initial.directory.path())
     }
-    pub fn install(&mut self, restore: Restore) {
+    pub fn install(&mut self, restore: Disposable) {
         self.root = restore.directory.path().to_owned();
         self._lock = restore.guard;
-        self._temp = restore.directory;
+        self._temp = Some(restore.directory);
     }
 }

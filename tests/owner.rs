@@ -1060,9 +1060,8 @@ fn failed_snapshot_copy_keeps_the_current_key_available() {
         String::from_utf8_lossy(&out.stderr)
     );
     let before: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let base = fs::read_dir(&scratch)
-        .unwrap()
-        .map(|p| p.unwrap().path())
+    let base = scratch_entries(&scratch)
+        .into_iter()
         .find(|p| {
             p.file_name()
                 .unwrap()
@@ -1619,4 +1618,68 @@ fn damaged_build_can_be_removed_by_id_only_when_unused() {
     assert!(path.exists());
     assert_eq!(app.ok(&clean)[0]["action"], "removed");
     assert!(!path.exists());
+}
+
+fn scratch_entries(root: &Path) -> Vec<std::path::PathBuf> {
+    let mut entries = vec![];
+    for item in fs::read_dir(root).unwrap() {
+        let item = item.unwrap();
+        if item.file_type().unwrap().is_dir() {
+            entries.extend(scratch_entries(&item.path()));
+            entries.push(item.path());
+        }
+    }
+    entries
+}
+
+#[test]
+fn startup_reaps_an_abandoned_temporary_store_but_keeps_live_sessions() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    let app = Labless::new();
+    let scratch = app.0.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let isolated = || {
+        let mut cmd = app.command();
+        cmd.env("TMPDIR", &scratch)
+            .env("TEMP", &scratch)
+            .env("TMP", &scratch);
+        cmd
+    };
+    let mut child = isolated()
+        .args(["serve", "--export-only", "--name", "one"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let first: Value = serde_json::from_str(&line).unwrap();
+    let stores = || {
+        scratch_entries(&scratch)
+            .into_iter()
+            .filter(|p| p.join(".build.json").is_file())
+            .collect::<Vec<_>>()
+    };
+    let live = stores();
+    assert_eq!(live.len(), 2, "expected workspace and initial state");
+    let other = app.capture(isolated(), &["start", "--name", "two", "--export-only"]);
+    assert!(other.status.success());
+    assert!(live.iter().all(|p| p.exists()));
+    assert_eq!(app.ok(&["status", "one"])["session"], first["session"]);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let retry = app.capture(isolated(), &["start", "--name", "one", "--export-only"]);
+    assert!(retry.status.success());
+    assert!(
+        live.iter().all(|p| !p.exists()),
+        "orphaned key data survived startup"
+    );
+    assert_eq!(stores().len(), 4);
+    app.ok(&["restore", "one"]);
+    app.ok(&["restore", "two"]);
+    app.ok(&["stop", "one"]);
+    app.ok(&["stop", "two"]);
+    assert!(stores().is_empty());
 }

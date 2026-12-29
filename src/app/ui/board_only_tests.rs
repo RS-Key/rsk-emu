@@ -226,3 +226,36 @@ fn board_only_shows_only_current_button_requests_and_accepts_both_answers() {
         assert!(desk.devices[&path].busy(), "no action from {answer}");
     }
 }
+
+#[test]
+fn the_last_key_disappearing_restores_the_full_window_even_with_saved_placement() {
+    let ctx = Context::default();
+    configure(&ctx);
+    let mut desk = desktop();
+    let full = Rect::from_min_size(egui::pos2(16., 21.), vec2(1180., 720.));
+    let compact = Rect::from_min_size(egui::pos2(48., 48.), MIN_SIZE);
+    frame(&mut desk, &ctx, full, vec![]);
+    frame(&mut desk, &ctx, compact, vec![]);
+    frame(&mut desk, &ctx, compact, pin(compact));
+    assert!(desk.prefs.board_only.pinned);
+    desk.devices.clear();
+    assert!(desk.sync_running());
+    let result = frame(&mut desk, &ctx, compact, vec![]);
+    assert!(result.contains(&ViewportCommand::InnerSize(full.size())));
+    assert!(result.contains(&ViewportCommand::MinInnerSize(MIN_WINDOW)));
+    assert!(result.contains(&ViewportCommand::WindowLevel(WindowLevel::Normal)));
+    let mut reopened = Desktop {
+        prefs: desk.prefs,
+        ..Desktop::default()
+    };
+    assert!(reopened.prefs.board_only.pinned);
+    assert!(
+        !frame(&mut reopened, &ctx, full, vec![])
+            .iter()
+            .any(|cmd| matches!(
+                cmd,
+                ViewportCommand::InnerSize(_) | ViewportCommand::WindowLevel(_)
+            ))
+    );
+    assert!(reopened.expanded.is_none());
+}

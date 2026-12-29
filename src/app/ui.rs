@@ -7,6 +7,7 @@ mod board_only;
 mod buttons;
 mod capture;
 mod catalog;
+mod closing;
 mod connection;
 mod dialogs;
 mod diff;
@@ -190,6 +191,7 @@ struct Desktop {
     motion: motion::Motion,
     theme: theme::Reveal,
     expanded: Option<board_only::Window>,
+    closing: closing::Exit,
     save_after: Option<Instant>,
     help: shortcuts::Help,
     settings: Option<Preferences>,
@@ -301,12 +303,13 @@ impl Desktop {
             }
         }
         let minimized = ctx.input(|i| i.viewport().minimized == Some(true));
-        if !minimized && self.scan.is_none() && self.next.is_none_or(|t| t <= Instant::now()) {
+        let discover = !minimized && !self.closing.active();
+        if discover && self.scan.is_none() && self.next.is_none_or(|t| t <= Instant::now()) {
             self.scan = Some(Job::spawn(ctx, sidebar::discover));
             let interval = Duration::from_secs(1);
             self.next = Some(Instant::now() + interval);
         }
-        if let Some(t) = self.next.filter(|_| !minimized) {
+        if let Some(t) = self.next.filter(|_| discover) {
             wake_after(ctx, t.saturating_duration_since(Instant::now()));
         }
         if let Some(check) = Job::take(&mut self.checking) {
@@ -441,6 +444,19 @@ impl Desktop {
         vertical(ui, r);
     }
     fn show(&mut self, ui: &mut Ui) {
+        self.closing
+            .request(ui.ctx(), &self.devices, self.scan.is_some());
+        if self.closing.active() {
+            ui.disable();
+            for device in self.devices.values_mut() {
+                device.contact = None;
+            }
+        }
+        self.workspace(ui);
+        self.closing.show(ui.ctx());
+    }
+
+    fn workspace(&mut self, ui: &mut Ui) {
         if self.board_only(ui) {
             return;
         }

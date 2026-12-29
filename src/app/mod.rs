@@ -404,13 +404,17 @@ fn id() -> Result<String> {
     Ok(format!("{:032x}", u128::from_le_bytes(random)))
 }
 fn directory() -> PathBuf {
+    scoped_directory(runtime_directory())
+}
+
+fn scoped_directory(base: PathBuf) -> PathBuf {
     if let Some(home) = std::env::var_os("RSK_EMU_HOME").filter(|h| !h.is_empty()) {
         use sha2::{Digest, Sha256};
         let path = std::path::absolute(&home).unwrap_or_else(|_| home.into());
         let hash = format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()));
-        return runtime_directory().join(&hash[..16]);
+        return base.join(&hash[..16]);
     }
-    runtime_directory()
+    base
 }
 fn runtime_directory() -> PathBuf {
     #[cfg(unix)]
@@ -701,13 +705,18 @@ fn action(op: &str, mut a: Action) -> Result<Value> {
     }
     let result = ipc::request(&path, q)?;
     if op == "stop" {
-        let until = Instant::now() + Duration::from_secs(30);
-        while path.exists() {
-            ensure!(Instant::now() < until, "key did not stop");
-            std::thread::sleep(Duration::from_millis(25));
-        }
+        wait_for_stop(&path)?;
     }
     Ok(result)
+}
+
+fn wait_for_stop(path: &Path) -> Result<()> {
+    let until = Instant::now() + Duration::from_secs(30);
+    while path.try_exists()? {
+        ensure!(Instant::now() < until, "key did not stop");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    Ok(())
 }
 
 pub fn launch() -> Result<()> {
@@ -733,6 +742,13 @@ pub fn launch() -> Result<()> {
         args.insert(2, flag.into());
     }
     let cli = Cli::parse_from(args);
+    if matches!(
+        &cli.cmd,
+        None | Some(Cmd::Gui(_) | Cmd::Attach(_) | Cmd::Serve(_))
+    ) && let Err(error) = store::disposable::cleanup()
+    {
+        eprintln!("rsk-emu: could not clean up temporary keys: {error:#}");
+    }
     let result = match cli.cmd {
         None => return ui::open(None, None),
         Some(Cmd::Gui(mut key)) => {

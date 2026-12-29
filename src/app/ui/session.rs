@@ -19,13 +19,16 @@ impl<T: Send + 'static> Job<T> {
         let _ = self.0.recv();
     }
     pub fn take(slot: &mut Option<Self>) -> Option<Result<T>> {
-        let result = match slot.as_ref()?.0.try_recv() {
-            Ok(value) => value,
-            Err(mpsc::TryRecvError::Empty) => return None,
-            Err(_) => Err(anyhow::anyhow!("Operation stopped")),
-        };
+        let result = slot.as_ref()?.poll()?;
         *slot = None;
         Some(result)
+    }
+    pub fn poll(&self) -> Option<Result<T>> {
+        match self.0.try_recv() {
+            Ok(value) => Some(value),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(_) => Some(Err(anyhow::anyhow!("Operation stopped"))),
+        }
     }
 }
 
@@ -629,7 +632,7 @@ impl Device {
     }
 }
 
-fn command(s: &Value, mut q: Value) -> Value {
+pub(super) fn command(s: &Value, mut q: Value) -> Value {
     q["session"] = s["session"].clone();
     q["attachment"] = s["attachment"].clone();
     if q["action"] == "stop-recording" {
