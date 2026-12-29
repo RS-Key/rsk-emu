@@ -1714,3 +1714,73 @@ fn saved_profile_origin_is_local_to_the_original_generation() {
     let restored = app.ok(&["restore", "one", "--snapshot", "original", "--yes"]);
     assert_ne!(origin["key"], restored["device"]["generation"]);
 }
+
+#[test]
+fn cli_machine_output_and_command_specific_help() {
+    let app = Labless::new();
+    for args in [
+        &["list"][..],
+        &["--json", "list"],
+        &["list", "--json"],
+        &["profile", "list", "--json"],
+        &["snapshot", "--json", "list"],
+    ] {
+        let out = app.run(args);
+        assert!(
+            out.status.success(),
+            "{args:?} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, b"[]\n");
+    }
+    for (name, included, excluded) in [
+        ("reproduce", "--check-only", "--store"),
+        ("doctor", "--build", "--name"),
+        ("prepare", "--profile", "--restore"),
+        ("status", "--control", "--pin-file"),
+        ("enter-pin", "--pin-file", "--count"),
+        ("events", "--after", "--lease"),
+        ("button", "GESTURE", "--x"),
+        ("snapshot", "describe", "--duration"),
+        ("start", "--free-button", "--pin-file"),
+    ] {
+        let out = app.run(&[name, "--help"]);
+        let help = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            out.status.success()
+                && help.contains(included)
+                && help.contains("--json")
+                && !help.contains(excluded),
+            "{help}"
+        );
+    }
+    assert!(app.run(&["doctor"]).status.success());
+    assert!(serde_json::from_slice::<Value>(&app.run(&["doctor"]).stdout).is_ok());
+    let text = app.run(&["doctor", "--backend", "native"]);
+    assert!(text.stdout.starts_with(b"rsk-emu "));
+    assert_eq!(app.run(&["status", "--bogus"]).status.code(), Some(2));
+    assert_eq!(app.run(&["--json", "status"]).status.code(), Some(1));
+}
+
+#[test]
+fn explicit_json_and_pipes_share_the_owner_protocol() {
+    let app = Labless::new();
+    app.ok(&["create", "alice"]);
+    let status = app.ok(&["start", "alice", "--export-only", "--json"]);
+    let plain = app.run(&["status", "alice"]);
+    let explicit = app.run(&["--json", "status", "alice"]);
+    assert_eq!(plain.stdout, explicit.stdout);
+    assert_eq!(
+        status["session"],
+        serde_json::from_slice::<Value>(&plain.stdout).unwrap()["session"]
+    );
+    assert_eq!(app.ok(&["prompt", "--json", "alice"]), Value::Null);
+    assert!(app.ok(&["events", "alice", "--json"]).is_array());
+    assert!(app.ok(&["inspect", "--json", "alice"])["events"].is_array());
+    let failure = app.run(&["connect", "alice"]);
+    let json_failure = app.run(&["--json", "connect", "alice"]);
+    assert_eq!(failure.status.code(), Some(1));
+    assert_eq!(failure.stderr, json_failure.stderr);
+    assert!(failure.stdout.is_empty() && json_failure.stdout.is_empty());
+    assert_eq!(app.ok(&["stop", "alice", "--json"])["state"], "stopped");
+}

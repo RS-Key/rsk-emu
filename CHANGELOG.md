@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+- Terminal commands show key readiness, available input, library entries,
+  build checks and recording summaries. Use `--json` for full records.
+  Pipes and redirected files keep the previous formats and exit codes.
+  Each command's help lists the options relevant to that command.
+
 - **Profile updated** compares a library profile with the settings used to
   create a key. Choose **View changes** on a running key or expand its row
   in **Library → Devices**. Existing keys keep their settings.

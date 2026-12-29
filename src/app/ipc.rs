@@ -65,6 +65,19 @@ fn send_request(stream: &mut Stream, body: &Value) -> Result<()> {
     write(stream, body)
 }
 
+#[derive(Debug)]
+pub(super) struct Rejection {
+    pub code: Value,
+    pub message: Value,
+}
+
+impl std::fmt::Display for Rejection {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "{}: {}", self.code, self.message)
+    }
+}
+impl std::error::Error for Rejection {}
+
 pub fn request(path: &Path, mut body: Value) -> Result<Value> {
     #[cfg(unix)]
     let mut stream = Stream::connect(path).context("cannot reach key owner")?;
@@ -104,7 +117,10 @@ pub fn request(path: &Path, mut body: Value) -> Result<Value> {
         other => other?,
     };
     if let Some(err) = reply.get("error") {
-        bail!("{}: {}", err["code"], err["message"])
+        bail!(Rejection {
+            code: err["code"].clone(),
+            message: err["message"].clone()
+        })
     }
     reply.get("result").cloned().context("missing result")
 }

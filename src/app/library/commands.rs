@@ -12,30 +12,29 @@ pub(in crate::app) enum Operation {
         #[command(flatten)]
         key: Box<NewKey>,
     },
-    Clone {
-        source: String,
-        name: String,
-    },
-    Rename {
-        device: String,
-        name: String,
-    },
+    /// Copy a saved key including its credentials and USB identity.
+    Clone { source: String, name: String },
+    /// Rename a stopped key.
+    Rename { device: String, name: String },
+    /// Permanently remove a stopped key and its credentials. Requires --yes.
     Delete {
         device: String,
         #[arg(long)]
         yes: bool,
     },
+    /// Write a private archive containing credentials. Use --snapshot for a snapshot.
     Export {
         source: String,
+        /// Export a snapshot instead of a device.
         #[arg(long)]
         snapshot: bool,
+        /// Write the archive to a new file.
         #[arg(long)]
         output: PathBuf,
     },
-    Import {
-        file: PathBuf,
-        name: String,
-    },
+    /// Restore a private archive as a new saved key.
+    Import { file: PathBuf, name: String },
+    /// Validate a TOML file or manage profiles in the library.
     Profile {
         #[command(subcommand)]
         command: Profiles,
@@ -43,17 +42,15 @@ pub(in crate::app) enum Operation {
 }
 #[derive(Subcommand)]
 pub(in crate::app) enum Profiles {
+    /// List saved device profiles.
     List,
-    Validate {
-        file: PathBuf,
-    },
-    Show {
-        name: String,
-    },
-    Import {
-        file: PathBuf,
-        name: String,
-    },
+    /// Check a TOML profile without saving or starting a key.
+    Validate { file: PathBuf },
+    /// Show the library entry for a profile.
+    Show { name: String },
+    /// Validate and save a TOML profile under a new name.
+    Import { file: PathBuf, name: String },
+    /// Delete a saved profile. Existing keys retain their settings. Requires --yes.
     Delete {
         name: String,
         #[arg(long)]
@@ -62,11 +59,16 @@ pub(in crate::app) enum Profiles {
 }
 #[derive(Args)]
 pub(in crate::app) struct SnapArgs {
-    operation: String,
+    /// Operation name, or a destination directory with --store.
+    pub(in crate::app) operation: String,
+    /// Device for create, otherwise an existing snapshot.
     source: Option<String>,
+    /// New name, or description text with describe.
     name: Option<String>,
-    #[arg(long)]
-    store: Option<PathBuf>,
+    /// Copy the stopped store at PATH to the destination directory.
+    #[arg(long, value_name = "PATH")]
+    pub(in crate::app) store: Option<PathBuf>,
+    /// Confirm snapshot deletion.
     #[arg(long)]
     yes: bool,
 }

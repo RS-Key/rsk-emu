@@ -62,3 +62,20 @@ fn conflicting_host_or_storage_settings_are_rejected() {
         assert!(Cli::try_parse_from(args).is_err(), "{options}");
     }
 }
+
+#[test]
+fn json_is_global_for_every_workflow() {
+    for command in [
+        "--json status demo",
+        "prompt --json",
+        "profile import p.toml x --json",
+        "cache --json list",
+        "show-trace log --json",
+        "doctor --json --usb",
+        "doctor --build --json",
+    ] {
+        let cli = Cli::try_parse_from(std::iter::once("rsk-emu").chain(command.split_whitespace()))
+            .unwrap_or_else(|e| panic!("{command} {e}"));
+        assert!(cli.json, "{command}");
+    }
+}
