@@ -428,17 +428,7 @@ impl Inspector {
         };
         header(ui, h, &format!("{name}    {}", self.rows.len()));
         let open = compact && link(ui, tail(inset(h, 16.), 124.), "Inspect events");
-        let mut body = below(r, 40.);
-        let gap = self.transport.missing;
-        if self.lost > 0 || gap > 0 || compact && self.filtering() {
-            let status = if self.lost > 0 || gap > 0 {
-                format!("{} older events evicted  ·  {gap} missing", self.lost)
-            } else {
-                format!("Filtered    {} / {}", self.indices.len(), self.rows.len())
-            };
-            warning(ui, row(body, 0., 26.), &status);
-            body = below(body, 26.);
-        }
+        let body = self.gap(ui, below(r, 40.), compact && self.filtering());
         self.table(ui, body, compact);
         open
     }

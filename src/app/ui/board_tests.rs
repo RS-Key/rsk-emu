@@ -43,6 +43,138 @@ fn all_models_render_front_side_and_rear_without_sending_input() {
 }
 
 #[test]
+fn copper_contacts_reflect_the_light_as_the_board_turns() {
+    for (kind, height, point) in [
+        (Kind::Pico, 43., [-3.6, 16., 1.26]),
+        (Kind::One, 36., [-3.52, 13., 1.08]),
+    ] {
+        let model = Model::get(kind);
+        let sample = |angle: f32| {
+            let frame = model.render([400, 640], vec2(angle, 0.), None);
+            let scale = 640. * 0.94 / height;
+            let [x, y, z] = point;
+            let col = 200. + scale * (angle.cos() * x + angle.sin() * z);
+            let row = 320. - scale * y;
+            let p = frame[(col.round() as usize, row.round() as usize)];
+            assert!(
+                p.r() > p.g() && p.g() > p.b() && p.a() == 255,
+                "{height} mm pad {p:?}"
+            );
+            p.g()
+        };
+        let readings = [-0.38, -0.22, 0., 0.22, 0.38].map(sample);
+        assert!(
+            readings.iter().max().unwrap() - readings.iter().min().unwrap() >= 24,
+            "{height} mm contact has a fixed highlight: {readings:?}"
+        );
+    }
+}
+
+#[test]
+fn turning_the_lcd_never_relights_the_live_frame() {
+    let model = Model::get(Kind::Display);
+    let color = Color32::from_rgb(39, 180, 94);
+    let panel = egui::ColorImage::filled([240, 320], color);
+    for angle in [Vec2::ZERO, vec2(0.7, -0.43)] {
+        let view = model.render([420, 540], angle, Some(&panel));
+        assert_eq!(view[(210, 270)], color);
+    }
+}
+
+#[test]
+fn the_unlit_display_keeps_the_blue_pcb_visible() {
+    let model = Model::get(Kind::Display);
+    let rear = model.render([420, 540], vec2(std::f32::consts::PI, 0.), None);
+    // Bare solder mask between the ribbon connector and the Waveshare mark.
+    for y in 105..115 {
+        for x in 238..254 {
+            let p = rear[(x, y)];
+            assert!(p.b() > p.g() && p.g() > p.r(), "PCB at ({x}, {y}): {p:?}");
+        }
+    }
+}
+
+#[test]
+fn the_lcd_frame_stays_on_the_front_glass() {
+    let model = Model::get(Kind::Display);
+    let color = Color32::MAGENTA;
+    let panel = egui::ColorImage::filled([240, 320], color);
+    let render = |angle| model.render([420, 540], angle, Some(&panel));
+    let back = std::f32::consts::PI;
+    for angle in [
+        vec2(back, 0.),
+        vec2(back + 0.18, 0.15),
+        vec2(back - 0.45, -0.3),
+        vec2(91_f32.to_radians(), 84_f32.to_radians()),
+    ] {
+        let view = render(angle);
+        let leaks = view.pixels.iter().filter(|&&p| p == color).count();
+        assert_eq!(leaks, 0, "LCD pixels visible on the back at {angle:?}");
+    }
+
+    // Seen almost edge-on, the glass is to the right of the rear connectors.
+    let side = render(vec2(1.5, 0.));
+    assert!(side.pixels.contains(&color));
+    for row in side.pixels.chunks_exact(side.width()) {
+        assert!(!row[..side.width() / 2].contains(&color));
+    }
+}
+
+#[test]
+fn locking_restores_the_original_front_and_input_for_every_model() {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    for kind in [Kind::One, Kind::Pico, Kind::Display] {
+        let mut d = Device::new("test.sock".into());
+        d.status = json!({"process":true,"panel":kind==Kind::Display});
+        d.board.pico = Some(kind == Kind::Pico);
+        let front = Model::get(kind).texture(&ctx, false).board;
+        let draw = |d: &mut Device, key: Option<egui::Key>| {
+            let frame = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(520., 640.))),
+                    focused: true,
+                    events: key
+                        .into_iter()
+                        .flat_map(|key| {
+                            [true, false].map(|pressed| egui::Event::Key {
+                                key,
+                                pressed,
+                                physical_key: None,
+                                repeat: false,
+                                modifiers: Default::default(),
+                            })
+                        })
+                        .collect(),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        show(ui, d, ui.max_rect(), Preferences::default(), true);
+                    });
+                },
+            );
+            frame
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, egui::Shape::Mesh(m) if m.texture_id==front.id()))
+        };
+        assert!(draw(&mut d, None));
+        assert!(!draw(&mut d, Some(egui::Key::R)));
+        d.board.angles = vec2(0.7, -0.43);
+        d.board.spin = vec2(1., 0.2);
+        d.board.changed();
+        assert!(!draw(&mut d, None));
+        assert!(!d.board.accepts_input() && d.board.render.is_some());
+        assert!(draw(&mut d, Some(egui::Key::Escape)));
+        assert!(d.board.accepts_input() && d.board.render.is_none());
+        assert_eq!(d.board.angles, Vec2::ZERO);
+        assert_eq!(d.board.spin, Vec2::ZERO);
+        assert!(!d.busy());
+    }
+}
+
+#[test]
 fn one_rear_exposes_ground_and_gpio_25_through_17() {
     let rear = Model::get(Kind::One).render([532, 1008], vec2(std::f32::consts::PI, 0.), None);
     // Sample inside the pad column. Ignore isolated gold pixels at the edges.

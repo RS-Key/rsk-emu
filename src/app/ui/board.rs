@@ -5,7 +5,7 @@ mod led;
 mod model;
 
 use super::*;
-use egui::{Color32, Key, Pos2, TextureHandle, Vec2};
+use egui::{Color32, Pos2, TextureHandle, Vec2};
 use model::Model;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -315,8 +315,10 @@ fn boot(ui: &mut Ui, d: &mut Device, r: Rect, pico: bool, keys: bool) {
             egui::Stroke::new(1.7_f32, color),
         );
     }
-    let space =
-        confirm && keys && shell::tapped(ui.ctx(), Key::Space) && !ui.input(|i| i.key_down(Key::R));
+    let space = confirm
+        && keys
+        && shortcuts::CONFIRM.tapped(ui.ctx())
+        && !ui.input(|i| i.key_down(shortcuts::ROTATE.key));
     if res
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
@@ -393,8 +395,8 @@ fn tools(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, display: bool
     );
     if rotate.clicked()
         || keys
-            && (shell::tapped(ui.ctx(), Key::R)
-                || state.rotating && shell::tapped(ui.ctx(), Key::Escape))
+            && (shortcuts::ROTATE.tapped(ui.ctx())
+                || state.rotating && shortcuts::LOCK.tapped(ui.ctx()))
     {
         let free = !state.rotating;
         state.lock();
@@ -403,7 +405,7 @@ fn tools(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, display: bool
     }
     let menu = cell(a, if wide { 204. } else { 188. }, 24.);
     let opts = tool(ui, menu, "Board view", Icon::More);
-    egui::Popup::menu(&opts).show(|ui| {
+    style::menu(&opts).show(|ui| {
         ui.set_min_width(188.);
         for (rear, name) in [(false, "Front"), (true, "Back")] {
             if ui
@@ -542,7 +544,7 @@ pub(super) fn miniature(
     screen: Option<&TextureHandle>,
 ) -> Rect {
     let (kind, _) = face(display, pico);
-    let tex = Model::get(kind).texture(ui.ctx(), false);
+    let tex = Model::get(kind).texture(ui.ctx(), false).board;
     let scale = (r.width() / tex.size_vec2().x).min(r.height() / tex.size_vec2().y);
     let object = Rect::from_center_size(r.center(), tex.size_vec2() * scale);
     picture(ui, &tex, object);
@@ -680,7 +682,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
         let tex = (!flat).then(|| Model::get(kind).texture(ui.ctx(), d.board.rear));
         let size = tex
             .as_ref()
-            .map_or(vec2(240., 320.), TextureHandle::size_vec2);
+            .map_or(vec2(240., 320.), |tex| tex.board.size_vec2());
         let scale = (area.width() * 0.94 / size.x)
             .min(area.height() * 0.94 / size.y)
             .max(0.01)
@@ -698,22 +700,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
                 canvas.set_min_width(extent.x);
                 let object = Rect::from_center_size(rect.min + extent * 0.5, drawn);
                 if let Some(tex) = tex {
-                    let shadow = egui::epaint::Shadow {
-                        offset: [0, 14],
-                        blur: 35,
-                        spread: 0,
-                        color: Color32::from_black_alpha(if ui.visuals().dark_mode {
-                            90
-                        } else {
-                            32
-                        }),
-                    };
-                    let mut footprint = object;
-                    if kind == Kind::One {
-                        footprint.set_top(object.top() + object.height() * 0.28);
-                    }
-                    canvas.painter().add(shadow.as_shape(footprint, 14));
-                    picture(canvas, &tex, object);
+                    tex.paint(canvas, object);
                 }
                 if rom {
                     if display && !d.board.rear {
@@ -823,7 +810,17 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
             ui.painter().rect_filled(dock, 10, tone(ui, BG));
             outline(ui, dock, LINE);
         }
-        workspace::response(ui, d, if focus { dock.shrink(7.) } else { dock }, keys);
+        // A focused widget owns Space temporarily, but the key binding hasn't changed.
+        workspace::response(
+            ui,
+            d,
+            if focus {
+                dock.shrink(ui.spacing().item_spacing.x)
+            } else {
+                dock
+            },
+            prefs.shortcuts,
+        );
     } else if dock && !focus {
         let status = if d.state() == State::Waiting {
             "Input locked"

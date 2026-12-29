@@ -2,13 +2,13 @@
 // Copyright (C) 2026 RS-Key contributors
 
 use super::*;
-use egui::{Color32, Key, Pos2};
+#[cfg(test)]
+use egui::Key;
+use egui::{Color32, Pos2};
 
 const NAV: f32 = 68.;
 const FOOT: f32 = 36.;
-pub(super) fn tapped(ctx: &egui::Context, key: Key) -> bool {
-    ctx.input(|i|i.events.iter().any(|e|matches!(e,egui::Event::Key{key:k,pressed:true,repeat:false,modifiers,..} if *k==key && modifiers.is_none())))
-}
+const HELP_TRIGGER: &str = "shortcuts";
 
 pub(super) fn engine(data: &Value) -> Icon {
     match data["backend"].as_str() {
@@ -18,18 +18,36 @@ pub(super) fn engine(data: &Value) -> Icon {
     }
 }
 
+fn footer_width(ui: &Ui, text: &str, lead: f32) -> f32 {
+    let width = ui
+        .painter()
+        .layout_no_wrap(text.into(), small(), INK)
+        .size()
+        .x;
+    width.ceil() + lead + 2. * ui.spacing().button_padding.x
+}
+
+fn footer_label(ui: &Ui, rect: Rect, glyph: Icon, text: &str, color: Color32) {
+    let content = inset(rect, ui.spacing().button_padding.x);
+    icon(ui, content.left_center() + vec2(8., 0.), glyph, SUB);
+    label(
+        ui,
+        rest(content, 16. + ui.spacing().item_spacing.x),
+        text,
+        small(),
+        color,
+    );
+}
+
 fn action(ui: &mut Ui, r: Rect, name: &str, glyph: Icon, active: bool) -> bool {
     let res = click(ui, r, name, name).on_disabled_hover_text("Start a key to use this view");
-    let t = motion(ui, res.id, active || res.hovered());
-    if t > 0. {
-        ui.painter().rect_filled(
-            r,
-            7,
-            tone(ui, if active { RAISED } else { HEAD }).gamma_multiply(t),
-        );
+    let t = motion(ui, res.id, !active && (res.hovered() || res.has_focus()));
+    if t > 0. && !active {
+        ui.painter()
+            .rect_filled(r, 7, tone(ui, HEAD).gamma_multiply(t));
     }
-    if active || res.has_focus() {
-        outline(ui, r, if res.has_focus() { BLUE } else { BORDER });
+    if res.has_focus() {
+        outline(ui, r, BLUE);
     }
     let width = ui
         .painter()
@@ -116,12 +134,10 @@ impl Desktop {
                 SUB,
             );
         }
-        let live = matches!(self.page, Page::Key(_));
         let running = self.running().is_some();
-        let report = matches!(self.page, Page::Report);
-        let shortcuts = self.shortcuts(ui.ctx());
+        let shortcuts = self.app_shortcuts(ui);
         let ctx = ui.ctx().clone();
-        let keys = |key| shortcuts && tapped(&ctx, key);
+        let keys = |binding: shortcuts::Binding| shortcuts && binding.tapped(&ctx);
         let strip = cell(
             row(r, 14., 40.),
             (r.width() / 2. - 170.).min(r.width() - 696.),
@@ -129,38 +145,41 @@ impl Desktop {
         );
         ui.painter().rect_filled(strip, 10, tone(ui, SIDE));
         outline(ui, strip, LINE);
+        let strip = strip.shrink2(vec2(0., 4.));
+        let selected = match self.page {
+            Page::Focus => Some(View::Focus),
+            Page::Key(_) if running => Some(self.prefs.view),
+            Page::Report => Some(View::Timeline),
+            _ => None,
+        };
         let mut x = 4.;
-        for (view, name, glyph, hotkey, width) in [
-            (View::Focus, "Focus", Icon::Focus, Key::Num1, 94.),
-            (
-                View::Workbench,
-                "Workbench",
-                Icon::Workbench,
-                Key::Num2,
-                126.,
-            ),
-            (View::Timeline, "Timeline", Icon::Timeline, Key::Num3, 112.),
-        ] {
-            let rect = cell(strip.shrink2(vec2(0., 4.)), x, width);
+        let buttons = shortcuts::VIEWS.map(|(view, hotkey, glyph, width)| {
+            let rect = cell(strip, x, width);
+            let active = Some(view) == selected;
+            if active {
+                motion::indicator(ui, strip, x, width);
+            }
+            x += width;
+            (view, hotkey, glyph, rect, active)
+        });
+        for (view, hotkey, glyph, rect, active) in buttons {
+            let name = hotkey.name;
             let mut item = child(ui, name, rect);
             let enabled = view == View::Focus || running;
             if !enabled {
                 item.disable();
             }
-            let active = enabled
-                && (matches!(self.page, Page::Focus) && view == View::Focus
-                    || live && self.prefs.view == view
-                    || report && view == View::Timeline);
             if (action(&mut item, rect, name, glyph, active) || keys(hotkey)) && enabled {
                 self.switch_view(view);
+                ui.ctx().request_repaint();
             }
-            x += width;
         }
         let tools = tail(
             inset(row(r, 16., 35.), if r.width() > 1100. { 30. } else { 16. }),
             310.,
         );
-        if (action(ui, cell(tools, 0., 94.), "Profiles", Icon::Profiles, false) || keys(Key::P))
+        if (action(ui, cell(tools, 0., 94.), "Profiles", Icon::Profiles, false)
+            || keys(shortcuts::PROFILES))
             && !self.draft.busy()
         {
             self.profiles = Some(profiles::Picker::list(ui.ctx()));
@@ -171,12 +190,12 @@ impl Desktop {
             "Settings",
             Icon::Gear,
             self.settings.is_some(),
-        ) || keys(Key::Comma)
+        ) || keys(shortcuts::SETTINGS)
         {
             self.settings = Some(self.prefs);
         }
         vertical(ui, cell(tools.shrink2(vec2(0., 8.)), 188., 1.));
-        if button(ui, tail(tools, 102.), "New key", Icon::Add).clicked() || keys(Key::N) {
+        if button(ui, tail(tools, 102.), "New key", Icon::Add).clicked() || keys(shortcuts::NEW) {
             if matches!(self.page, Page::Focus)
                 && let Some(kind) = self.preview
             {
@@ -184,7 +203,7 @@ impl Desktop {
             }
             self.page = Page::New;
         }
-        if keys(Key::T) {
+        if keys(shortcuts::THEME) {
             self.toggle_theme(ui.ctx());
         }
     }
@@ -193,14 +212,25 @@ impl Desktop {
         self.prefs.apply(ctx);
         self.save_settings();
     }
+    // Closing help returns focus to its button. Space and Enter still
+    // activate that button, but application shortcuts remain available.
+    fn app_shortcuts(&self, ui: &Ui) -> bool {
+        self.bindings_enabled(ui.ctx())
+            && (!ui.ctx().wants_keyboard_input()
+                || ui.memory(|m| m.has_focus(ui.id().with(HELP_TRIGGER))))
+    }
     pub(super) fn shortcuts(&self, ctx: &egui::Context) -> bool {
+        !ctx.wants_keyboard_input() && self.bindings_enabled(ctx)
+    }
+    fn bindings_enabled(&self, ctx: &egui::Context) -> bool {
         self.prefs.shortcuts
+            && !self.help.active()
             && self.settings.is_none()
             && self.profiles.is_none()
             && !self.connection.open
             && self.opening.is_none()
-            && !ctx.wants_keyboard_input()
             && !ctx.is_popup_open()
+            && !egui::Popup::is_any_open(ctx)
             && ctx.input(|i| i.focused)
             && !self.draft.busy()
             && !self
@@ -211,7 +241,9 @@ impl Desktop {
     fn footer(&mut self, ui: &mut Ui, r: Rect) {
         fill(ui, r, BG);
         line(ui, row(r, 0., 1.));
-        let bar = inset(r, 15.);
+        let gap = ui.spacing().item_spacing.x;
+        let bar = inset(r, 16.).shrink2(vec2(0., (r.height() - ui.spacing().interact_size.y) / 2.));
+        let lead = 16. + gap;
         let connected = self
             .devices
             .values()
@@ -224,23 +256,17 @@ impl Desktop {
             .map(|d| d.path.clone())
             .collect::<Vec<_>>();
         let count = format!("{connected} connected");
+        let keys = cell(bar, 0., footer_width(ui, &count, lead));
         let running = self.running().is_some();
         let picker = (running || !self.saved_keys().is_empty())
-            .then(|| click(ui, cell(bar, 0., 118.), "key-picker", &count));
-        icon(ui, bar.left_center() + vec2(8., 0.), Icon::Key, SUB);
+            .then(|| click(ui, keys, "key-picker", &count));
         let hovered = picker.as_ref().is_some_and(egui::Response::hovered);
-        label(
-            ui,
-            cell(bar, 24., 94.),
-            count,
-            small(),
-            if hovered { INK } else { SUB },
-        );
+        footer_label(ui, keys, Icon::Key, &count, if hovered { INK } else { SUB });
         if let Some(res) = picker {
             if res.has_focus() {
                 outline(ui, res.rect, BLUE);
             }
-            egui::Popup::menu(&res).show(|ui| {
+            style::menu(&res).show(|ui| {
                 ui.set_width(245.);
                 egui::ScrollArea::vertical()
                     .max_height(280.)
@@ -258,13 +284,25 @@ impl Desktop {
                 }
             });
         }
+        let name = format!("{} awaiting input", waiting.len());
+        let pending = cell(bar, keys.width() + gap, footer_width(ui, &name, 12.));
+        motion::changed(
+            ui,
+            ui.id().with("waiting-change"),
+            pending,
+            !waiting.is_empty(),
+            AMBER,
+        );
         if !waiting.is_empty() {
-            let name = format!("{} awaiting input", waiting.len());
-            let a = cell(bar, 123., 148.);
-            let res = click(ui, a, "waiting", &name);
-            badge(ui, a, AMBER, &name);
+            let res = click(ui, pending, "waiting", &name);
+            badge(
+                ui,
+                inset(pending, ui.spacing().button_padding.x),
+                AMBER,
+                &name,
+            );
             if res.has_focus() {
-                outline(ui, a, BLUE);
+                outline(ui, pending, BLUE);
             }
             if res.clicked() {
                 let next = waiting
@@ -274,7 +312,6 @@ impl Desktop {
                 self.select(waiting[next].clone());
             }
         }
-        let usb = cell(bar, 278., 180.);
         let name = if self.checking.is_some() {
             "Checking USB client…"
         } else if self.doctor["host"] == true {
@@ -282,13 +319,17 @@ impl Desktop {
         } else {
             "USB client unavailable"
         };
+        let usb = cell(
+            bar,
+            pending.right() - bar.left() + gap,
+            footer_width(ui, name, lead),
+        );
         let res = click(ui, usb, "diagnostics", "USB/IP diagnostics");
-        icon(ui, usb.left_center() + vec2(7., 0.), Icon::Usb, SUB);
-        label(
+        footer_label(
             ui,
-            rest(usb, 22.),
+            usb,
+            Icon::Usb,
             name,
-            small(),
             if res.hovered() { BLUE } else { SUB },
         );
         if res.has_focus() {
@@ -297,9 +338,10 @@ impl Desktop {
         if res.on_hover_text("Check USB client").clicked() {
             self.check_usb(ui.ctx());
         }
-        let right = tail(bar, 396.);
-        let theme = cell(right, 262., 32.);
+        let short = tail(bar, footer_width(ui, "Shortcuts", lead));
+        let theme = cell(bar, bar.width() - short.width() - gap - 36., 36.);
         let res = click(ui, theme, "theme", "Switch theme");
+        motion::changed(ui, res.id, theme, self.prefs.light, BLUE);
         icon(
             ui,
             theme.center(),
@@ -316,45 +358,26 @@ impl Desktop {
         if res.clicked() {
             self.toggle_theme(ui.ctx());
         }
-        let about = cell(right, 0., 248.);
+        let about = cell(bar, 0., theme.left() - bar.left() - gap);
         style::right(
             ui,
             about,
             concat!("RS-Key  ·  ", env!("RSK_RELEASE_VERSION")),
             MUTED,
         );
-        let short = tail(right, 90.);
-        let res = click(ui, short, "shortcuts", "Shortcuts");
-        icon(ui, short.left_center() + vec2(8., 0.), Icon::Keyboard, SUB);
-        label(
+        let res = click(ui, short, HELP_TRIGGER, "Shortcuts");
+        footer_label(
             ui,
-            rest(short, 23.),
+            short,
+            Icon::Keyboard,
             "Shortcuts",
-            small(),
             if res.hovered() { BLUE } else { SUB },
         );
         if res.has_focus() {
             outline(ui, short, BLUE);
         }
-        egui::Popup::menu(&res).show(|ui| {
-            ui.set_width(230.);
-            ui.label(egui::RichText::new("Keyboard shortcuts").font(strong(16.)));
-            for (key, name) in [
-                ("1 / 2 / 3", "Switch views"),
-                ("Space", "Confirm waiting button"),
-                ("R", "Rotate or lock"),
-                ("N", "New key"),
-                ("P", "Profiles"),
-                (",", "Settings"),
-                ("T", "Switch theme"),
-            ] {
-                ui.horizontal(|ui| {
-                    ui.monospace(key);
-                    ui.label(name);
-                });
-            }
-            ui.weak("Closing the window leaves keys running.");
-        });
+        let open = self.app_shortcuts(ui) && shortcuts::HELP.tapped(ui.ctx());
+        self.help.show(res, self.prefs.shortcuts, open);
     }
 
     pub(super) fn shell(&mut self, ui: &mut Ui) -> Rect {

@@ -329,6 +329,28 @@ fn navigation_and_owner_status_render_in_both_themes_at_supported_scales() {
                         assert!(labels.contains(&name), "{name} at {size:?} {scale}×");
                     }
                     assert_eq!(labels.contains(&"Press BOOT"), view != View::Timeline);
+                    assert_eq!(labels.contains(&"Space"), view != View::Timeline);
+                    if view != View::Timeline {
+                        let span = |name| {
+                            frame
+                                .shapes
+                                .iter()
+                                .find_map(|s| match &s.shape {
+                                    egui::Shape::Text(t) if t.galley.text() == name => {
+                                        Some(Rect::from_min_size(t.pos, t.galley.size()))
+                                    }
+                                    _ => None,
+                                })
+                                .unwrap()
+                        };
+                        let boot = span("Press BOOT");
+                        let hint = span("Space");
+                        assert!(
+                            hint.left() - boot.right() >= 16.,
+                            "{view:?}: {boot:?} {hint:?}"
+                        );
+                        assert!((hint.center().y - boot.center().y).abs() <= 1.);
+                    }
                     assert!(
                         !labels
                             .iter()
@@ -419,6 +441,9 @@ fn focus_fits_the_selected_name_before_abbreviating_it() {
         "the key heading was cut off"
     );
 }
+
+#[path = "shell_shortcuts_tests.rs"]
+mod keyboard;
 
 #[test]
 fn shortcuts_ignore_key_repeat_modals_and_text_focus() {

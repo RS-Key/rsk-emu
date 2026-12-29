@@ -2,6 +2,8 @@
 // Copyright (C) 2026 RS-Key contributors
 
 use super::*;
+
+mod surface;
 use std::io::{Cursor, Read};
 use std::sync::OnceLock;
 
@@ -16,7 +18,79 @@ struct Mesh {
     faces: Vec<Face>,
 }
 
+#[derive(Clone)]
+pub(super) struct Textures {
+    pub board: TextureHandle,
+    shadow: TextureHandle,
+}
+
+// A quarter-size alpha mask keeps the keyring hole and the narrow USB plug
+// in the shadow. Leave room for three standard deviations on every side.
+const MASK_HEIGHT: usize = 256;
+const MARGIN: usize = 8;
+
+fn silhouette(image: &egui::ColorImage) -> egui::ColorImage {
+    let width = image.width() * MASK_HEIGHT / image.height();
+    let w = width + MARGIN * 2;
+    let h = MASK_HEIGHT + MARGIN * 2;
+    let mut mask = vec![0.; w * h];
+    for y in 0..MASK_HEIGHT {
+        for x in 0..width {
+            let at = (
+                (2 * x + 1) * image.width() / (2 * width),
+                (2 * y + 1) * image.height() / (2 * MASK_HEIGHT),
+            );
+            mask[(y + MARGIN) * w + x + MARGIN] = image[at].a() as f32;
+        }
+    }
+    let kernel: [f32; MARGIN * 2 + 1] = std::array::from_fn(|i| {
+        let d = (i as f32 - MARGIN as f32) * 3. / MARGIN as f32;
+        (-0.5 * d * d).exp()
+    });
+    let total: f32 = kernel.iter().sum();
+    let mut tmp = vec![0.; mask.len()];
+    for (width, height) in [(w, h), (h, w)] {
+        for y in 0..height {
+            let row = &mask[y * width..(y + 1) * width];
+            for x in 0..width {
+                let left = MARGIN.saturating_sub(x);
+                let start = x.saturating_sub(MARGIN);
+                tmp[x * height + y] = row[start..]
+                    .iter()
+                    .zip(&kernel[left..])
+                    .map(|(a, b)| a * b)
+                    .sum::<f32>()
+                    / total;
+            }
+        }
+        std::mem::swap(&mut mask, &mut tmp);
+    }
+    let mut result = egui::ColorImage::filled([w, h], Color32::TRANSPARENT);
+    for (p, a) in result.pixels.iter_mut().zip(mask) {
+        *p = Color32::from_black_alpha(a.round() as u8);
+    }
+    result
+}
+
+impl Textures {
+    pub fn paint(&self, ui: &Ui, object: Rect) {
+        let unit = object.height() / MASK_HEIGHT as f32;
+        let bounds = object
+            .expand(unit * MARGIN as f32)
+            .translate(vec2(0., 2.5 * unit));
+        let alpha = if ui.visuals().dark_mode { 90 } else { 40 };
+        ui.painter().image(
+            self.shadow.id(),
+            bounds,
+            Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)),
+            Color32::from_black_alpha(alpha),
+        );
+        picture(ui, &self.board, object);
+    }
+}
+
 pub(super) struct Model {
+    kind: Kind,
     name: &'static str,
     size: [usize; 2],
     mesh: OnceLock<Mesh>,
@@ -70,6 +144,7 @@ impl Model {
                 Kind::Pico => ("pico", [416, 1376], 32.),
             };
             Self {
+                kind,
                 name,
                 size,
                 scale,
@@ -94,8 +169,7 @@ impl Model {
         bytes
     }
 
-    // The locked view needs just one face. Defer the mesh until the first rotation.
-    fn face(&self, rear: bool) -> &egui::ColorImage {
+    fn ink(&self, rear: bool) -> &egui::ColorImage {
         self.textures[usize::from(rear)].get_or_init(|| {
             let suffix = if rear { "Back" } else { "" };
             egui::ColorImage::from_rgba_unmultiplied(
@@ -135,16 +209,25 @@ impl Model {
         })
     }
 
-    pub fn texture(&self, ctx: &egui::Context, rear: bool) -> egui::TextureHandle {
+    fn face(&self, rear: bool) -> egui::ColorImage {
+        let angle = if rear { std::f32::consts::PI } else { 0. };
+        self.draw(self.size, vec2(angle, 0.), None, 1.)
+    }
+
+    pub fn texture(&self, ctx: &egui::Context, rear: bool) -> Textures {
         let id = egui::Id::new(("board", self.size, rear));
-        if let Some(t) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
+        if let Some(t) = ctx.data(|data| data.get_temp::<Textures>(id)) {
             return t;
         }
-        let tex = ctx.load_texture(
-            "board",
-            self.face(rear).clone(),
-            egui::TextureOptions::LINEAR,
-        );
+        let image = self.face(rear);
+        let tex = Textures {
+            shadow: ctx.load_texture(
+                "board shadow",
+                silhouette(&image),
+                egui::TextureOptions::LINEAR,
+            ),
+            board: ctx.load_texture("board", image, egui::TextureOptions::LINEAR),
+        };
         ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
         tex
     }
@@ -155,13 +238,29 @@ impl Model {
         angles: egui::Vec2,
         lcd: Option<&egui::ColorImage>,
     ) -> egui::ColorImage {
+        self.draw(size, angles, lcd, 0.94)
+    }
+
+    fn draw(
+        &self,
+        size: [usize; 2],
+        angles: Vec2,
+        lcd: Option<&egui::ColorImage>,
+        fit: f32,
+    ) -> egui::ColorImage {
         let (s, c) = angles.x.sin_cos();
         let (v, u) = angles.y.sin_cos();
+        // The LCD board's rear surface lies at z = 0. Split the artwork inside
+        // the display carrier (mm), clear of the PCB and its cable cutouts.
+        let split_z = match self.kind {
+            Kind::Display => (1.23 + 4.18) * 0.5,
+            Kind::One | Kind::Pico => 0.,
+        };
         let [w, h] = size;
         let mut image = egui::ColorImage::filled(size, Color32::TRANSPARENT);
         let mut extent = self.size.map(|n| n as f32 / (2. * self.scale));
         let mesh = self.mesh();
-        let textures = [self.face(false), self.face(true)];
+        let textures = [self.ink(false), self.ink(true)];
         let mut points: Vec<_> = mesh
             .points
             .iter()
@@ -174,87 +273,60 @@ impl Model {
                 p
             })
             .collect();
-        let scale = (w as f32 / extent[0]).min(h as f32 / extent[1]) * 0.47;
+        let scale = (w as f32 / extent[0]).min(h as f32 / extent[1]) * (fit * 0.5);
         for [x, y, _] in &mut points {
-            *x = w as f32 * 0.5 + *x * scale;
-            *y = h as f32 * 0.5 - *y * scale;
+            *x = w as f32 * 0.5 + *x * scale - 0.5;
+            *y = h as f32 * 0.5 - *y * scale - 0.5;
         }
-        // Each strip owns its depth buffer. Never share writable pixels between workers.
+        let surface = surface::Surface::project(size, &points, mesh, scale);
+        let half = vec2(w as f32, h as f32) * 0.5;
+        let light_scale = 1. / (scale * self.size[1] as f32 / self.scale);
         let paint = |first: usize, pixels: &mut [Color32]| {
-            let end = first + pixels.len() / w;
-            let mut depth = vec![f32::NEG_INFINITY; pixels.len()];
-            for f in &mesh.faces {
-                let [[x, y, z], [x1, y1, z1], [x2, y2, z2]] = f.corners.map(|i| points[i]);
-                if y.min(y1).min(y2) >= end as f32 || y.max(y1).max(y2) < first as f32 {
+            for (offset, pixel) in pixels.iter_mut().enumerate() {
+                let index = first * w + offset;
+                let Some((z, face, normal)) = surface.at(index) else {
                     continue;
-                }
-                let (dx, dy, dz, ex, ey, ez) = (x1 - x, y1 - y, z1 - z, x2 - x, y2 - y, z2 - z);
-                let det = dx * ey - dy * ex;
-                if det.abs() < 0.015 {
-                    continue;
-                }
-                let bounds = |a: f32, b: f32, c: f32, max: usize| {
-                    a.min(b).min(c).ceil() as usize..=(a.max(b).max(c) as usize).min(max - 1)
                 };
-                let xs = bounds(x, x1, x2, w);
-                let [a, b, c] = f.corners.map(|i| mesh.points[i]);
-                let rear = a[2] + b[2] + c[2] <= 0.;
+                let xy = vec2((index % w) as f32 + 0.5, (index / w) as f32 + 0.5) - half;
+                let x = xy.x / scale;
+                let y = -xy.y / scale;
+                // Undo the view rotation at the visible sample, not the triangle centre.
+                let z1 = u * z - v * y;
+                let rear = s * x + c * z1 < split_z;
                 let tex = textures[usize::from(rear)];
-                let nx = (dy * ez - dz * ey) * scale;
-                let ny = (dz * ex - dx * ez) * scale;
-                let light = 0.69
-                    + 0.35 * (det - 0.36 * nx - 0.5 * ny).abs()
-                        / (nx * nx + ny * ny + det * det).sqrt();
-                let mix = (f.paint[3] as f32 - 130.).max(0.) / 125.;
-                let sx = if rear { -self.scale } else { self.scale };
-                let ys = bounds(y, y1, y2, end);
-                for j in (*ys.start()).max(first)..=*ys.end() {
-                    for i in xs.clone() {
-                        let (px, py) = (i as f32 - x, j as f32 - y);
-                        let u = (px * ey - py * ex) / det;
-                        let v = (py * dx - px * dy) / det;
-                        if u < -0.00001 || v < -0.00001 || u + v > 1.00001 {
-                            continue;
-                        }
-                        let index = (j - first) * w + i;
-                        let z = z + u * dz + v * ez;
-                        if z < depth[index] {
-                            continue;
-                        }
-                        depth[index] = z;
-                        let coord = |k: usize| a[k] + u * (b[k] - a[k]) + v * (c[k] - a[k]);
-                        let tx = coord(0) * sx + tex.width() as f32 * 0.5;
-                        let ty = tex.height() as f32 * 0.5 - coord(1) * self.scale;
-                        let sample = if mix <= 0. {
-                            Color32::TRANSPARENT
-                        } else if !rear
-                            && self.size == [728, 1050]
-                            && (62.0..666.).contains(&tx)
-                            && (80.0..887.).contains(&ty)
-                        {
-                            lcd.map_or(Color32::BLACK, |panel| {
-                                sample(
-                                    panel,
-                                    (tx - 62.) * panel.width() as f32 / 604.,
-                                    (ty - 80.) * panel.height() as f32 / 807.,
-                                )
-                            })
-                        } else {
-                            sample(tex, tx, ty)
-                        };
-                        let channel = |k: usize| {
-                            let base = f.paint[k] as f32 * light;
-                            // Color32 is premultiplied. At drill edges the uncovered
-                            // fraction shows the metal below the texture.
-                            (base + mix * (sample[k] as f32 - base * sample.a() as f32 / 255.))
-                                as u8
-                        };
-                        pixels[index] = Color32::from_rgb(channel(0), channel(1), channel(2));
-                    }
+                let tx = (c * x - s * z1) * if rear { -self.scale } else { self.scale }
+                    + tex.width() as f32 * 0.5;
+                let ty = tex.height() as f32 * 0.5 - (u * y + v * z) * self.scale;
+                let mut base = mesh.faces[face].paint;
+                // The silkscreen spans the fine tracks beneath the solder mask.
+                if matches!(base, [11, 77, 183, _] | [35, 36, 38, _]) {
+                    base[3] = 255;
                 }
+                let glass = !rear && self.kind == Kind::Display;
+                if glass
+                    && c * u > 0.
+                    && base[3] > 130
+                    && (62.0..666.).contains(&tx)
+                    && (80.0..887.).contains(&ty)
+                {
+                    *pixel = lcd.map_or(Color32::BLACK, |panel| {
+                        sample(
+                            panel,
+                            (tx - 62.) * panel.width() as f32 / 604.,
+                            (ty - 80.) * panel.height() as f32 / 807.,
+                        )
+                    });
+                    continue;
+                }
+                let ink = if base[3] <= 130 {
+                    Color32::TRANSPARENT
+                } else {
+                    sample(tex, tx, ty)
+                };
+                *pixel = surface.light(index, normal, xy * light_scale, base, ink, glass);
             }
         };
-        let strips = if w * h < 300_000 {
+        let strips = if w * h < 90_000 {
             1
         } else {
             static THREADS: OnceLock<usize> = OnceLock::new();

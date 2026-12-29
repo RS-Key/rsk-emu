@@ -15,10 +15,12 @@ mod hardware;
 mod inspector;
 mod lcd;
 mod metadata;
+mod motion;
 mod preferences;
 mod profiles;
 mod session;
 mod shell;
+mod shortcuts;
 mod sidebar;
 mod style;
 mod tests_tab;
@@ -145,6 +147,8 @@ enum Page {
 struct Desktop {
     page: Page,
     prefs: Preferences,
+    motion: motion::Motion,
+    help: shortcuts::Help,
     settings: Option<Preferences>,
     notice: String,
     logo: Option<egui::TextureHandle>,
@@ -234,12 +238,13 @@ impl Desktop {
                 }
             }
         }
-        if self.scan.is_none() && self.next.is_none_or(|t| t <= Instant::now()) {
+        let minimized = ctx.input(|i| i.viewport().minimized == Some(true));
+        if !minimized && self.scan.is_none() && self.next.is_none_or(|t| t <= Instant::now()) {
             self.scan = Some(Job::spawn(ctx, sidebar::discover));
             let interval = Duration::from_secs(1);
             self.next = Some(Instant::now() + interval);
         }
-        if let Some(t) = self.next {
+        if let Some(t) = self.next.filter(|_| !minimized) {
             wake_after(ctx, t.saturating_duration_since(Instant::now()));
         }
         if let Some(check) = Job::take(&mut self.checking) {
@@ -643,6 +648,7 @@ impl eframe::App for Desktop {
     }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.motion.update(ctx, self.prefs);
         let previous = self.prefs.view;
         self.refresh(ctx);
         egui::CentralPanel::default()

@@ -100,7 +100,7 @@ impl Desktop {
         if hidden > 0 {
             let res = button(ui, cell(strip, x, 50.), &format!("+{hidden}"), Icon::None)
                 .on_hover_text("All virtual keys");
-            egui::Popup::menu(&res).show(|ui| {
+            style::menu(&res).show(|ui| {
                 ui.set_width(245.);
                 egui::ScrollArea::vertical()
                     .max_height(380.)

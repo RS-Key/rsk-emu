@@ -206,6 +206,72 @@ fn preview_polls_only_after_touch_and_stops_at_the_first_frame_or_error() {
 }
 
 #[test]
+fn minimized_windows_do_not_schedule_status_reads() {
+    let ctx = egui::Context::default();
+    let mut device = Device::new("one".into());
+    let status = json!({"process":true,"request":"q","actions":["touch","deny"]});
+    device.status = status.clone();
+    device.contact = Some(Contact::new().0);
+    assert!(device.can("touch"));
+    let mut input = egui::RawInput::default();
+    input
+        .viewports
+        .get_mut(&egui::ViewportId::ROOT)
+        .unwrap()
+        .minimized = Some(true);
+    let _ = ctx.run(input, |ctx| device.update(ctx, true));
+    assert!(device.sample.is_none());
+    assert!(device.contact.is_none());
+    assert!(!device.can("touch") && !device.can("deny"));
+    device
+        .accept(
+            &ctx,
+            Sample {
+                status,
+                prompt: Value::Null,
+                rows: vec![],
+                frame: None,
+                error: None,
+            },
+        )
+        .unwrap();
+    assert!(device.can("touch") && device.can("deny"));
+}
+
+#[test]
+fn decorative_transitions_leave_time_between_paints() {
+    let ctx = egui::Context::default();
+    let frame = |time: f64, active| {
+        let input = egui::RawInput {
+            time: Some(time),
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.style_mut().animation_time = motion::HOVER;
+                let id = ui.id();
+                motion::changed(ui, id, ui.max_rect(), active, BLUE);
+                motion::indicator(ui, ui.max_rect(), if active { 64. } else { 0. }, 64.);
+            });
+        })
+        .viewport_output[&egui::ViewportId::ROOT]
+            .repaint_delay
+    };
+    for _ in 0..4 {
+        frame(0., false);
+    }
+    for i in 0..4 {
+        frame(0.01 * f64::from(i), true);
+    }
+    let delay = frame(0.05, true);
+    assert!(
+        !delay.is_zero() && delay <= Duration::from_millis(17),
+        "{delay:?}"
+    );
+    assert!(frame(0.7, true) > Duration::from_millis(17));
+}
+
+#[test]
 fn polling_does_not_spin_for_the_last_frame_before_a_deadline() {
     let ctx = egui::Context::default();
     let mut device = Device::new("one".into());

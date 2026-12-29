@@ -11,6 +11,102 @@ fn row(seq: u64, time: u64) -> Value {
 }
 
 #[test]
+fn timeline_shows_only_the_history_counts_that_apply() {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut view = live();
+    view.append(&[row(34, 10)]).unwrap();
+    view.filter();
+    for (lost, missing, want) in [
+        (0, 33, "33 events missing"),
+        (0, 1, "1 event missing"),
+        (2, 0, "2 older events dropped"),
+        (1, 0, "1 older event dropped"),
+        (2, 33, "2 dropped  ·  33 missing"),
+    ] {
+        view.lost = lost;
+        view.transport.missing = missing;
+        for compact in [true, false] {
+            let frame = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let r = ui.max_rect();
+                    if compact {
+                        view.compact(ui, r);
+                    } else {
+                        view.stream(ui, r, false);
+                    }
+                });
+            });
+            assert!(
+                frame
+                    .shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text()==want)),
+                "{want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn navigation_menu_aligns_its_labels_below_the_toolbar() {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut view = live();
+    view.append(&[row(1, 10), row(2, 20)]).unwrap();
+    view.filter();
+    let mut frame = |events| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1024., 768.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    view.toolbar(
+                        ui,
+                        Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), 44.)),
+                    )
+                });
+            },
+        )
+    };
+    let text = |f: &egui::FullOutput, name: &str| {
+        f.shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == name => {
+                    Some(Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {name}"))
+    };
+    let trigger = text(&frame(vec![]), "Navigate");
+    let pos = trigger.center();
+    for pressed in [true, false] {
+        frame(vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: Default::default(),
+            },
+        ]);
+    }
+    frame(vec![]);
+    let open = frame(vec![]);
+    let source = text(&open, "Event source");
+    let latest = text(&open, "Latest");
+    assert!(
+        (source.left() - latest.left()).abs() <= 1.,
+        "{source:?} {latest:?}"
+    );
+}
+
+#[test]
 fn playback_uses_time_and_stable_order_and_stops_at_missing_evidence() {
     let mut view = live();
     view.append(&[

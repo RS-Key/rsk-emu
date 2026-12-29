@@ -77,18 +77,19 @@ impl Preferences {
         Ok(())
     }
     pub fn apply(&self, ctx: &egui::Context) {
+        let animate = self.animations && motion::permitted(ctx);
         for theme in [egui::Theme::Light, egui::Theme::Dark] {
             ctx.style_mut_of(theme, |s| {
-                s.animation_time = if self.animations { 0.16 } else { 0. };
-                s.visuals.text_cursor.blink = self.animations;
-                s.scroll_animation = if self.animations {
+                s.animation_time = if animate { motion::HOVER } else { 0. };
+                s.visuals.text_cursor.blink = animate;
+                s.scroll_animation = if animate {
                     Default::default()
                 } else {
                     egui::style::ScrollAnimation::none()
                 };
             });
         }
-        if !self.animations {
+        if !animate {
             ctx.clear_animations();
         }
         ctx.set_theme(if self.light {
@@ -218,7 +219,10 @@ impl Desktop {
                 );
                 ui.add_space(12.);
                 ui.label("1 Focus    2 Workbench    3 Timeline    R Rotate    T Theme");
-                ui.label("Space confirms the selected button key when it is waiting.");
+                ui.label(format!(
+                    "{} confirms the selected button key when it is waiting.",
+                    shortcuts::CONFIRM.hint()
+                ));
             }
             Pane::Defaults => {
                 choice(

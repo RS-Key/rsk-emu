@@ -98,40 +98,45 @@ impl Recording {
             if modal_title(ui, "Open recording") {
                 self.closed = true;
             }
-            ui.label("Choose a report directory, JSON file or ZIP archive.");
             ui.add_enabled_ui(self.load.is_none() && self.browse.is_none(), |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.file)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("Recording path"),
-                );
+                ui.add_space(8.);
+                ui.label("Choose a report folder, JSON file or ZIP archive.");
+                let field = band(ui, 34.);
+                input(ui, field, &mut self.file, "Recording path");
                 if !self.error.is_empty() {
                     ui.colored_label(tone(ui, BAD), &self.error);
                 }
-                ui.horizontal(|ui| {
-                    for (name, kind) in [
-                        ("Choose file…", Kind::File),
-                        ("Choose folder…", Kind::Folder),
-                    ] {
-                        if ui.button(name).clicked() {
-                            self.browse = Some(browse(ctx, kind));
-                        }
+                ui.add_space(8.);
+                let actions = band(ui, 36.);
+                for (offset, name, kind) in [
+                    (0., "Choose file…", Kind::File),
+                    (128., "Choose folder…", Kind::Folder),
+                ] {
+                    if button(ui, cell(actions, offset, 120.), name, Icon::None).clicked() {
+                        self.browse = Some(browse(ctx, kind));
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_enabled(!self.file.is_empty(), egui::Button::new("Open"))
-                            .clicked()
-                        {
-                            let path = PathBuf::from(&self.file);
-                            self.load = Some(Job::spawn(ctx, move || {
-                                inspector::Inspector::from_report(&path)
-                            }));
-                        }
-                        if ui.button("Cancel").clicked() {
-                            self.closed = true;
-                        }
-                    });
-                });
+                }
+                if button(
+                    ui,
+                    cell(actions, actions.width() - 172., 80.),
+                    "Cancel",
+                    Icon::None,
+                )
+                .clicked()
+                {
+                    self.closed = true;
+                }
+                let open = tail(actions, 84.);
+                let mut launch = child(ui, "open", open);
+                if self.file.is_empty() {
+                    launch.disable();
+                }
+                if control(&mut launch, open, "Open", Icon::None, PRIMARY).clicked() {
+                    let path = PathBuf::from(&self.file);
+                    self.load = Some(Job::spawn(ctx, move || {
+                        inspector::Inspector::from_report(&path)
+                    }));
+                }
             });
             if self.load.is_some() {
                 ui.label("Reading recording…");

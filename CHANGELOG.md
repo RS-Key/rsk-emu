@@ -5,10 +5,19 @@
 
 ## [Unreleased]
 
+- Fix black patches and stray screen pixels on the RP2350-Touch-LCD-2.8
+  when you rotate the board or select **Back**.
+
 ## [0.1.0]
 
 ### Emulator
 
+- Choose **Shortcuts** in the status bar or press **F1** for keyboard
+  controls. **Lock** restores the front of the board after rotation.
+  Board lighting and shadows follow the components and cutouts.
+- Desktop transitions follow the system's reduced motion preference.
+  Turn off **Interface animations and rotation inertia** in Appearance
+  to stop motion without pausing the key or hiding LED changes.
 - Open a recording offline to find the first failure, search for a
   request and compare the states before and after each event.
   Missing rows and incomplete recordings are marked separately.

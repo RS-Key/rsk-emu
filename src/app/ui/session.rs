@@ -497,6 +497,15 @@ impl Device {
                 Ok(_) => (),
             }
         }
+        if ctx.input(|i| i.viewport().minimized == Some(true)) {
+            // A prompt may have changed while polling was suspended.
+            self.refreshing |= self.active();
+            self.sample = None;
+            self.contact = None;
+            self.confirm = None;
+            self.next = Instant::now();
+            return;
+        }
         if let Some(result) = Job::take(&mut self.sample) {
             match result {
                 Ok(sample) => {

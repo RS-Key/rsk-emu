@@ -102,10 +102,9 @@ pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
         let menu = tail(r, 34.);
         let res = tool(ui, menu, "Key actions", Icon::More);
         let compact = r.width() < 520.;
-        egui::Popup::menu(&res).show(|ui| {
+        style::menu(&res).show(|ui| {
             ui.set_width(220.);
             ui.spacing_mut().interact_size.y = 34.;
-            ui.spacing_mut().button_padding = vec2(12., 7.);
             ui.style_mut().visuals.button_frame = false;
             if menu_item(ui, "Tests & recordings", Icon::Test, false) {
                 d.tab = Tab::Tests;
@@ -281,6 +280,7 @@ pub(super) fn toolbar(ui: &mut Ui, d: &mut Device, r: Rect) -> Rect {
         {
             d.tab = Tab::Tests;
         }
+        motion::changed(ui, ui.id().with("record-change"), b, rec, BLUE);
         x -= w + 10.;
     }
     let head = heading(
@@ -352,42 +352,41 @@ pub(super) fn response(ui: &mut Ui, d: &mut Device, r: Rect, shortcuts: bool) {
     let can = |op| session::enabled(&d.prompt, op) && d.can(op);
     let touch = can("touch");
     let deny = can("deny");
+    let big = r.height() > 40.;
+    let gap = ui.spacing().item_spacing.x;
+    let deny_width = if big { 76. } else { 64. };
     if touch {
         let button = d.status["panel"] == false;
         let name = if button { "Press BOOT" } else { "Confirm" };
-        let a = cell(r, 0., r.width() - if deny { 87. } else { 0. });
+        let a = cell(r, 0., r.width() - if deny { deny_width + gap } else { 0. });
         let res = click(&mut actions, a, "touch", name);
         ui.painter().rect_filled(a, 8, tone(ui, PRIMARY));
         if res.has_focus() || res.hovered() {
             outline(ui, a, INK);
         }
-        let big = a.height() > 40.;
+        let padding = if big {
+            16.
+        } else {
+            ui.spacing().button_padding.x
+        };
+        let content = inset(a, padding);
         let fs = if big { 15. } else { 13. };
         icon(
             ui,
-            a.left_center() + vec2(if big { 25. } else { 17. }, 0.),
+            content.left_center() + vec2(8., 0.),
             Icon::Pointer,
             ON_ACTION,
         );
-        label(
-            ui,
-            rest(a, if big { 45. } else { 32. }),
-            name,
-            strong(fs),
-            ON_ACTION,
-        );
+        label(ui, rest(content, 16. + gap), name, strong(fs), ON_ACTION);
         if button && shortcuts && a.width() >= 160. {
-            let kbd = tail(
-                inset(a, if big { 18. } else { 10. }),
-                if big { 51. } else { 44. },
-            )
-            .shrink2(vec2(0., (a.height() - 24.) / 2.));
+            let kbd = tail(content, 56.)
+                .shrink2(vec2(0., (a.height() - ui.spacing().interact_size.y) / 2.));
             outline(ui, kbd, ON_ACTION);
             ui.painter().text(
                 kbd.center(),
                 egui::Align2::CENTER_CENTER,
-                "Space",
-                egui::FontId::monospace(11.),
+                shortcuts::CONFIRM.hint(),
+                mono(),
                 tone(ui, ON_ACTION),
             );
         }
@@ -396,7 +395,7 @@ pub(super) fn response(ui: &mut Ui, d: &mut Device, r: Rect, shortcuts: bool) {
         }
     }
     if deny {
-        let a = tail(r, 76.);
+        let a = tail(r, deny_width);
         let res = click(&mut actions, a, "deny", "Deny");
         if res.hovered() || res.has_focus() {
             outline(ui, a, BAD);

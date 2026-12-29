@@ -161,18 +161,20 @@ impl Inspector {
         }
     }
 
-    fn gap(&self, ui: &mut Ui, r: Rect) -> Rect {
-        let gap = self.transport.missing;
-        if self.lost > 0 || gap > 0 {
-            warning(
-                ui,
-                row(r, 0., 26.),
-                &format!("{} older events evicted  ·  {gap} missing", self.lost),
-            );
-            below(r, 26.)
-        } else {
-            r
-        }
+    pub(super) fn gap(&self, ui: &mut Ui, r: Rect, show_filter: bool) -> Rect {
+        let status = match (self.lost, self.transport.missing) {
+            (0, 0) if show_filter => {
+                format!("Filtered    {} / {}", self.indices.len(), self.rows.len())
+            }
+            (0, 0) => return r,
+            (0, 1) => "1 event missing".into(),
+            (0, n) => format!("{n} events missing"),
+            (1, 0) => "1 older event dropped".into(),
+            (n, 0) => format!("{n} older events dropped"),
+            (lost, gap) => format!("{lost} dropped  ·  {gap} missing"),
+        };
+        warning(ui, row(r, 0., 26.), &status);
+        below(r, 26.)
     }
 
     pub fn compact(&mut self, ui: &mut Ui, r: Rect) -> bool {
@@ -188,7 +190,7 @@ impl Inspector {
         if !self.follow && bar.width() > 450. && link(ui, cell(bar, 104., 78.), "Latest") {
             self.latest();
         }
-        let mut a = self.gap(ui, below(top, 56.));
+        let mut a = self.gap(ui, below(top, 56.), false);
         if self.applet.is_some() {
             if link(
                 ui,
@@ -391,7 +393,7 @@ impl Inspector {
         if width > 345. {
             counter(ui, tail(bar, 40.), &self.indices.len().to_string());
         }
-        let a = self.gap(ui, row(left, 48., left.height() - 48.));
+        let a = self.gap(ui, row(left, 48., left.height() - 48.), false);
         if self.indices.is_empty() {
             label(
                 ui,
