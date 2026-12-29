@@ -163,6 +163,20 @@ fn picoem_bootsel_replaces_the_device_on_the_same_export() {
         image.canonicalize().unwrap().to_str().unwrap(),
     ]);
     assert_eq!(key["bootloader"], false);
+    assert_eq!(
+        key["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|action| *action == "power-cycle")
+            .count(),
+        1
+    );
+    let restarted = app.ok(&["restart", "one"]);
+    assert_eq!(restarted["session"], key["session"]);
+    assert_eq!(restarted["export_port"], key["export_port"]);
+    assert_eq!(restarted["bootloader"], false);
+    assert_eq!(restarted["listening"], true);
     let lease = app.ok(&["claim", "one"]);
     app.fails(&["bootsel", "one"], "busy");
     app.ok(&["yield", "one", "--lease", lease["lease"].as_str().unwrap()]);

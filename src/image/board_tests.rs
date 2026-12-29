@@ -164,6 +164,23 @@ fn owner_bootsel_keeps_a_delayed_rom_reboot_alive_after_detach() {
 }
 
 #[test]
+fn only_a_managed_rom_exit_cold_boots_the_current_flash() {
+    let mut b = board();
+    let reboot = || Stop::Reboot { bootsel: false };
+    assert!(matches!(b.stopped(reboot()), Flow::End(End::Warm { .. })));
+    b.managed_usb = true;
+    assert!(matches!(b.stopped(reboot()), Flow::End(End::Warm { .. })));
+    b.boot_mode = BootMode::UsbBootloader;
+    assert!(matches!(
+        b.stopped(Stop::Reboot { bootsel: true }),
+        Flow::End(End::Warm { bootsel: true })
+    ));
+    assert!(matches!(b.stopped(reboot()), Flow::End(End::PowerCycle)));
+    b.managed_usb = false;
+    assert!(matches!(b.stopped(reboot()), Flow::End(End::Warm { .. })));
+}
+
+#[test]
 fn transport_handover_preserves_bootloader_but_a_replug_cold_boots() {
     let mut board = board();
     for (mode, expected) in [
