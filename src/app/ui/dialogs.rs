@@ -79,17 +79,25 @@ pub(super) struct Recording {
     pub closed: bool,
 }
 impl Recording {
+    pub fn from_path(ctx: &egui::Context, path: PathBuf) -> Self {
+        let mut dialog = Self {
+            file: path.display().to_string(),
+            ..Default::default()
+        };
+        dialog.read(ctx, path);
+        dialog
+    }
+
     pub fn dropped(ctx: &egui::Context, files: &[egui::DroppedFile]) -> Self {
-        let mut dialog = Self::default();
         if let [file] = files
             && let Some(path) = &file.path
         {
-            dialog.file = path.display().to_string();
-            dialog.read(ctx, path.clone());
-        } else {
-            dialog.error = "Choose one recording file or folder.".into();
+            return Self::from_path(ctx, path.clone());
         }
-        dialog
+        Self {
+            error: "Choose one recording file or folder.".into(),
+            ..Default::default()
+        }
     }
 
     fn read(&mut self, ctx: &egui::Context, path: PathBuf) {

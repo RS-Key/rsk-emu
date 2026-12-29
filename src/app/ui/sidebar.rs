@@ -258,20 +258,25 @@ impl Desktop {
                 && (d.present || self.current(&d.path))
                 && !saved.iter().any(|v| v["id"] == d.status["device_id"])
         });
-        if !saved.is_empty() && other.clone().next().is_some() {
-            heading(ui, "Temporary keys", other.clone().count());
-        }
-        for d in other {
-            if item(
-                ui,
-                d.name(),
-                &d.status,
-                d.board.pico.unwrap_or(self.prefs.pico),
-                d.state().caption(),
-                self.current(&d.path),
-                &d.path.to_string_lossy(),
-            ) {
-                chosen = Some(Selection::Live(d.path.clone()));
+        for (temporary, title) in [(true, "Temporary keys"), (false, "Other keys")] {
+            let group = other.clone().filter(|d| d.temporary() == temporary);
+            let count = group.clone().count();
+            if count == 0 {
+                continue;
+            }
+            heading(ui, title, count);
+            for d in group {
+                if item(
+                    ui,
+                    d.name(),
+                    &d.status,
+                    d.board.pico.unwrap_or(self.prefs.pico),
+                    d.state().caption(),
+                    self.current(&d.path),
+                    &d.path.to_string_lossy(),
+                ) {
+                    chosen = Some(Selection::Live(d.path.clone()));
+                }
             }
         }
         match chosen {

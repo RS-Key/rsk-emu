@@ -28,8 +28,14 @@ impl Destructive {
             Self::Restore => {
                 "Disconnect USB, discard changes to this temporary key and restart from its initial state?"
             }
-            Self::Stop if session::enabled(&d.status, "restore") => {
+            Self::Stop if d.temporary() => {
                 "Disconnect USB and stop this key? Its temporary state will be deleted."
+            }
+            Self::Stop
+                if d.status["device_id"].is_null()
+                    && (d.status["bootloader"] == true || d.status["fault"] == true) =>
+            {
+                "Disconnect USB and stop this key? Stopping a temporary key deletes its credentials."
             }
             Self::Stop => "Disconnect USB and stop this key? Its store will remain on disk.",
         };
@@ -201,8 +207,28 @@ pub(super) fn actions(ui: &mut Ui, d: &mut Device, r: Rect) -> f32 {
     }
     x
 }
+const TEMPORARY_WIDTH: f32 = 108.;
+
+pub(super) fn temporary_badge(ui: &Ui, r: Rect) {
+    let rect = Rect::from_center_size(r.center(), vec2(TEMPORARY_WIDTH, 24.));
+    ui.painter().rect_filled(rect, 6, tone(ui, ALERT));
+    icon(ui, rect.left_center() + vec2(15., 0.), Icon::Clock, AMBER);
+    label(ui, rest(rect, 29.), "Temporary", small(), AMBER);
+    ui.interact(rect, ui.id().with("temporary"), egui::Sense::hover())
+        .on_hover_text(TEMPORARY_HINT);
+}
+
 pub(super) fn connection(ui: &Ui, d: &Device, r: Rect) {
     const EXPORT_ONLY: &str = "Export only";
+    let r = if !d.temporary() {
+        r
+    } else if r.width() < 336. {
+        temporary_badge(ui, cell(r, 0., TEMPORARY_WIDTH).translate(vec2(0., -13.)));
+        Rect::from_center_size(r.center() + vec2(0., 13.), vec2(r.width(), 22.))
+    } else {
+        temporary_badge(ui, cell(r, 0., TEMPORARY_WIDTH));
+        rest(r, TEMPORARY_WIDTH + 12.)
+    };
     let state = d.state();
     let export = d.active() && d.status["host"] == false && d.status["transport"] == "usbip";
     let boot = d.active() && d.status["bootloader"] == true;
@@ -281,21 +307,15 @@ pub(super) fn toolbar(ui: &mut Ui, d: &mut Device, r: Rect) -> Rect {
     line(ui, r);
     let a = inset(row(r, 16., 35.), 24.);
     let mut x = actions(ui, d, a);
-    let rec = d.status["record"].is_string();
-    let w = if rec { 118. } else { 96. };
-    if x > w + 350. && d.active() {
+    let w = 150.;
+    if x > w + 350. && d.active() && d.tab != Tab::Tests {
         let b = cell(a, x - w, w);
-        if button(
-            ui,
-            b,
-            if rec { "Recording" } else { "Record" },
-            Icon::Record,
-        )
-        .clicked()
-        {
-            d.tab = Tab::Tests;
+        if d.recording() {
+            capture::stop(ui, d, b);
+        } else {
+            capture::start(ui, d, b, None);
         }
-        motion::changed(ui, ui.id().with("record-change"), b, rec, BLUE);
+        motion::changed(ui, ui.id().with("record-change"), b, d.recording(), BLUE);
         x -= w + 10.;
     }
     let head = heading(
@@ -521,7 +541,7 @@ pub(super) fn notices(ui: &mut Ui, d: &mut Device, mut area: Rect) -> Rect {
     }
     let series = &d.status["series"];
     let mut tasks = Vec::new();
-    if d.tab != Tab::Workspace && d.active() && d.status["record"].is_string() {
+    if d.tab != Tab::Workspace && d.recording() {
         tasks.push(String::from("Recording"));
     }
     if d.active() && series.is_object() {

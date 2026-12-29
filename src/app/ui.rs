@@ -5,6 +5,7 @@ mod autosave;
 mod board;
 mod board_only;
 mod buttons;
+mod capture;
 mod catalog;
 mod connection;
 mod dialogs;
@@ -136,6 +137,15 @@ fn below(r: Rect, y: f32) -> Rect {
 fn footer(r: Rect, h: f32) -> Rect {
     row(r, r.height() - h, h)
 }
+const TEMPORARY_HINT: &str = "Stopping this key deletes its credentials.";
+
+fn temporary_switch(ui: &mut Ui, r: Rect, keep: &mut bool) {
+    // desktop.toml stores the inverse preference as `keep`.
+    let mut temporary = !*keep;
+    switch(ui, r, "Temporary key", &mut temporary);
+    *keep = !temporary;
+}
+
 fn badge(ui: &Ui, r: Rect, c: egui::Color32, name: &str) {
     ui.painter()
         .circle_filled(r.left_center() + vec2(3., 0.), 3., tone(ui, c));
@@ -228,7 +238,7 @@ impl Desktop {
         {
             d.contact = None;
             d.board.lock();
-            d.inspector.pause();
+            d.capture.pause();
             d.settings = false;
             d.confirm = None;
         }
@@ -298,12 +308,19 @@ impl Desktop {
             if !active {
                 d.settings = false;
                 d.board.lock();
-                d.inspector.pause();
+                d.capture.pause();
             }
             if active && self.prefs.view == View::Focus {
                 d.tab = Tab::Workspace;
             }
             d.update(ctx, active);
+            if let Some(directory) = d.finished.take()
+                && active
+                && self.opening.is_none()
+                && !d.board.only
+            {
+                self.opening = Some(dialogs::Recording::from_path(ctx, directory));
+            }
             if d.board.only && (!d.active() || d.tab != Tab::Workspace) {
                 d.contact = None;
                 d.board.lock();
@@ -346,7 +363,14 @@ impl Desktop {
         self.settings(ctx);
         self.connection.show(ctx, &mut self.doctor);
         if let Some(dialog) = self.opening.as_mut() {
-            if let Some(report) = dialog.show(ctx) {
+            if let Some(mut report) = dialog.show(ctx) {
+                // Both button models use the same firmware board ID.
+                report.pico = self
+                    .devices
+                    .values()
+                    .find(|key| key.status["session"] == report.session)
+                    .and_then(|key| key.board.pico)
+                    .unwrap_or(self.prefs.pico);
                 self.report = Some(report);
                 self.page = Page::Report;
                 self.opening = None;
@@ -494,6 +518,7 @@ impl Desktop {
                     && !self.draft.busy()
                 {
                     self.draft = draft;
+                    self.draft.persistent = self.prefs.keep;
                     self.page = Page::New;
                 }
             }
@@ -544,90 +569,10 @@ impl Desktop {
                     let switch_hint = format!("{} · Switch key", key.name());
                     let heading;
                     if self.prefs.view == View::Timeline {
-                        let head = row(content, 0., 68.);
-                        line(&area, head);
-                        let bar = inset(row(head, 16., 35.), 24.);
-                        heading = workspace::heading(
-                            &area,
-                            key,
-                            cell(bar, 0., (bar.width() - 675.).clamp(124., 320.)),
-                            strong(22.),
-                        );
-                        vertical(
-                            &area,
-                            cell(bar.shrink2(vec2(0., 8.)), heading.width() + 16., 1.),
-                        );
-                        workspace::connection(&area, key, cell(bar, heading.width() + 35., 326.));
-                        let waiting = key.state() == State::Waiting;
-                        let owner = key.status["controller"]
-                            .as_str()
-                            .map(|name| format!("Input held by {name}"));
-                        let info = owner.as_deref().unwrap_or(if waiting {
-                            "Awaiting input · Read only"
-                        } else if key.status["record"].is_string() && key.active() {
-                            "Recording · Read only"
-                        } else {
-                            "Read only"
-                        });
-                        let actions = tail(bar, 270.);
-                        if button(
-                            &mut area,
-                            tail(actions, 133.),
-                            "Open recording",
-                            Icon::Folder,
-                        )
-                        .clicked()
-                        {
-                            self.opening = Some(Default::default());
-                        }
-                        if bar.width() > 980. {
-                            right(
-                                &area,
-                                cell(bar, 0., bar.width() - 287.),
-                                info,
-                                if waiting { AMBER } else { SUB },
-                            );
-                        }
-                        let monitor = key.inspector.review(&mut child(
-                            &mut area,
-                            "review",
-                            below(content, 68.),
-                        ));
-                        let live = if let Some(view) = monitor {
-                            let scene = row(view, 0., view.height() - 56.);
-                            if key.status["bootloader"] == true && key.inspector.following() {
-                                header(&area, scene, "RP2350 · BOOTSEL");
-                            } else {
-                                key.inspector.monitor(
-                                    &area,
-                                    scene,
-                                    board::display_model(&key.status),
-                                    key.board.pico.unwrap_or(self.prefs.pico),
-                                    key.screen.as_ref(),
-                                    self.prefs.grid,
-                                );
-                            }
-                            let a = inset(footer(view, 56.), 14.);
-                            label(
-                                &area,
-                                cell(a, 0., a.width() - 140.),
-                                if a.width() >= 300. {
-                                    info
-                                } else if waiting {
-                                    "Waiting"
-                                } else {
-                                    "Read only"
-                                },
-                                small(),
-                                if waiting { AMBER } else { SUB },
-                            );
-                            tail(a.shrink2(vec2(0., 10.)), 133.)
-                        } else {
-                            cell(actions, 0., 129.)
-                        };
-                        if control(&mut area, live, "Return to live", Icon::Focus, PRIMARY)
-                            .clicked()
-                        {
+                        let (title, live) =
+                            capture::timeline(&mut area, key, self.prefs, &mut self.opening);
+                        heading = title;
+                        if live {
                             self.switch_view(View::Focus);
                         }
                     } else {

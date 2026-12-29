@@ -18,8 +18,10 @@ pub(super) enum RecordingAction {
 
 #[derive(Default)]
 pub(super) struct Inspector {
-    session: String,
+    pub(super) session: String,
+    pub(super) pico: bool,
     cursor: u64,
+    origin_ms: u64,
     lost: u64,
     rows: VecDeque<Value>,
     transport: timeline::Transport,
@@ -96,6 +98,21 @@ impl Inspector {
             .rev()
             .find(|r| r["event"].as_str().is_some_and(|s| s.starts_with("cycle-")))
     }
+    pub fn append_recorded(&mut self, mut rows: &[Value]) -> Result<()> {
+        // A poll can span several recording boundaries. A recording requested
+        // at boot has no marker and uses the owner's original clock.
+        if self.cursor == 0
+            && let Some(start) = rows.iter().rposition(|r| r["event"] == "recording")
+        {
+            rows = &rows[start..];
+            self.cursor = rows[0]["seq"]
+                .as_u64()
+                .context("missing event sequence")?
+                .saturating_sub(1);
+            self.origin_ms = rows[0]["ms"].as_u64().unwrap_or_default();
+        }
+        self.append(rows)
+    }
     pub fn append(&mut self, rows: &[Value]) -> Result<()> {
         for row in rows {
             ensure!(
@@ -110,7 +127,12 @@ impl Inspector {
             let mut item = report::sample(
                 row,
                 self.rows.back().filter(|_| gap == 0),
-                u128::from(row["ms"].as_u64().unwrap_or(0)),
+                u128::from(
+                    row["ms"]
+                        .as_u64()
+                        .unwrap_or(0)
+                        .saturating_sub(self.origin_ms),
+                ),
             );
             if exchange::is_usb(row) {
                 for &k in requests::LIVE_FIELDS.iter().chain(["masked"].iter()) {
@@ -119,7 +141,7 @@ impl Inspector {
                     }
                 }
             }
-            if gap > 0 || self.cursor == 0 {
+            if gap > 0 || self.rows.is_empty() {
                 item["before"] = Value::Null;
                 if gap > 0 {
                     item["gap"] = json!(gap);
@@ -505,8 +527,12 @@ impl Inspector {
                 self.source.display()
             );
             label(ui, row(a, 39., 28.), &sub, small(), SUB);
-            ui.interact(row(a, 39., 28.), ui.id().with("path"), egui::Sense::hover())
-                .on_hover_text(sub);
+            if click(ui, row(a, 39., 28.), "path", "Copy recording path")
+                .on_hover_text(format!("{sub}\nClick to copy the path"))
+                .clicked()
+            {
+                ui.ctx().copy_text(self.source.display().to_string());
+            }
             line(ui, h);
             r = below(r, 76.);
             if data["complete"] != true || data["truncated"] == true {
@@ -548,7 +574,7 @@ impl Inspector {
                     .as_ref()
                     .and_then(|s| s["build"]["board"].as_str())
                     .is_some_and(|b| b != "default");
-                self.monitor(ui, view, display, false, None, true);
+                self.monitor(ui, view, display, self.pico, None, true);
             }
             return;
         }
@@ -728,7 +754,10 @@ pub(super) fn events(
         let items = page.as_array().context("invalid timeline")?;
         let Some(last) = items.last() else { break };
         cursor = last["seq"].as_u64().context("missing event sequence")?;
-        rows.extend_from_slice(items);
+        // Preserve the boundary of the status snapshot, especially when
+        // another client starts recording between status and events.
+        let end = items.partition_point(|row| row["seq"].as_u64().is_some_and(|seq| seq <= limit));
+        rows.extend_from_slice(&items[..end]);
     }
     Ok(rows)
 }

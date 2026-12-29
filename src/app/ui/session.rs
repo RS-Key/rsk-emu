@@ -232,12 +232,30 @@ fn press(path: &Path, mut request: Value, rx: Receiver<Instant>) -> Result<Value
     Ok(result)
 }
 
+enum Reply {
+    Owner(Value),
+    Saved { session: Value, directory: PathBuf },
+}
+
+fn saved_recording(request: &Value, response: Value) -> Result<Reply> {
+    let path = request["record"]
+        .as_str()
+        .context("missing recording path")?;
+    ensure!(response["record"] == path, "recording changed while saving");
+    Ok(Reply::Saved {
+        session: request["session"].clone(),
+        directory: PathBuf::from(path),
+    })
+}
+
 pub(super) struct Device {
     pub path: PathBuf,
     pub status: Value,
     pub prompt: Value,
     pub tab: Tab,
     pub inspector: inspector::Inspector,
+    pub capture: inspector::Inspector,
+    pub finished: Option<PathBuf>,
     pub message: String,
     pub fault: Option<String>,
     pub screen: Option<egui::TextureHandle>,
@@ -254,9 +272,10 @@ pub(super) struct Device {
     pub activity: Option<&'static str>,
     pub cancel: Option<Job<Value>>,
     pub browse: Option<Job<Option<String>>>,
-    command: Option<Job<Value>>,
+    command: Option<Job<Reply>>,
     next: Instant,
     sample: Option<Job<Sample>>,
+    temporary_store: bool,
     offline: bool,
     refreshing: bool,
     pub present: bool,
@@ -269,6 +288,8 @@ impl Device {
             prompt: Value::Null,
             tab: Tab::Workspace,
             inspector: Default::default(),
+            capture: Default::default(),
+            finished: None,
             message: String::new(),
             fault: None,
             screen: None,
@@ -288,6 +309,7 @@ impl Device {
             command: None,
             next: Instant::now(),
             sample: None,
+            temporary_store: false,
             offline: false,
             refreshing: false,
             present: true,
@@ -311,6 +333,20 @@ impl Device {
     }
     pub fn active(&self) -> bool {
         !self.offline && self.status["process"] == true
+    }
+    pub fn temporary(&self) -> bool {
+        // An existing directory and a temporary snapshot copy both report
+        // "snapshot". Only the copy offers restore during normal operation.
+        self.active()
+            && (self.temporary_store
+                || enabled(&self.status, "restore")
+                || matches!(
+                    self.status["build"]["origin"].as_str(),
+                    Some("factory" | "profile")
+                ))
+    }
+    pub fn recording(&self) -> bool {
+        self.active() && self.status["record"].is_string()
     }
     pub fn busy(&self) -> bool {
         self.refreshing || self.command.is_some() || self.status["series"].is_object()
@@ -348,7 +384,14 @@ impl Device {
     fn issue(&mut self, ctx: &egui::Context, label: &'static str, q: Value) {
         let endpoint = self.path.clone();
         let request = command(&self.status, q);
-        self.command = Some(Job::spawn(ctx, move || ipc::request(&endpoint, request)));
+        self.command = Some(Job::spawn(ctx, move || {
+            if request["action"] == "stop-recording" {
+                let response = ipc::request(&endpoint, request.clone())?;
+                saved_recording(&request, response)
+            } else {
+                ipc::request(&endpoint, request).map(Reply::Owner)
+            }
+        }));
         self.message.clear();
         self.activity = Some(label);
     }
@@ -361,7 +404,9 @@ impl Device {
                 &self.status,
                 json!({"action":"press","duration":CONTACT_MS,"x":x,"y":y,"control_epoch":self.status["control_epoch"]}),
             );
-            self.command = Some(Job::spawn(ctx, move || press(&path, request, rx)));
+            self.command = Some(Job::spawn(ctx, move || {
+                press(&path, request, rx).map(Reply::Owner)
+            }));
             self.message.clear();
             self.awaiting_paint = Some(contact.start);
             self.renewed = Some(contact.start);
@@ -416,6 +461,9 @@ impl Device {
     }
     fn accept(&mut self, ctx: &egui::Context, sample: Sample) -> Result<()> {
         let s = sample.status;
+        // BOOTSEL and worker failures narrow the action list for the same store.
+        self.temporary_store = s["session"] == self.status["session"]
+            && (self.temporary_store || enabled(&self.status, "restore"));
         if s["session"] != self.status["session"] {
             self.started = false;
             self.inspector = inspector::Inspector::live(&s);
@@ -452,12 +500,18 @@ impl Device {
         if s["paused"] == true && s["pause_id"] != self.status["pause_id"] {
             self.tab = Tab::Events;
         }
+        if s["session"] != self.status["session"] || s["record"] != self.status["record"] {
+            self.capture = inspector::Inspector::live(&s);
+        }
         self.status = s;
         self.prompt = sample.prompt;
         self.offline = false;
         self.refreshing = false;
         self.fault = sample.error;
         self.inspector.append(&sample.rows)?;
+        if self.recording() {
+            self.capture.append_recorded(&sample.rows)?;
+        }
         if let Some((id, bytes)) = sample.frame {
             self.started = true;
             self.awaiting_paint = None;
@@ -494,7 +548,10 @@ impl Device {
             self.contact = None;
             match result {
                 Err(e) => self.message = e.to_string(),
-                Ok(row) if row["process"] == false => {
+                Ok(Reply::Saved { session, directory }) if session == self.status["session"] => {
+                    self.finished = Some(directory);
+                }
+                Ok(Reply::Owner(row)) if row["process"] == false => {
                     self.refreshing = false;
                     self.offline = false;
                     self.status = row;
@@ -578,7 +635,9 @@ impl Device {
 fn command(s: &Value, mut q: Value) -> Value {
     q["session"] = s["session"].clone();
     q["attachment"] = s["attachment"].clone();
-    if q["action"] == "take-control" {
+    if q["action"] == "stop-recording" {
+        q["record"] = s["record"].clone();
+    } else if q["action"] == "take-control" {
         q["control_epoch"] = s["control_epoch"].clone();
     } else if q["action"] == "resume" {
         q["pause_id"] = s["pause_id"].clone();

@@ -319,3 +319,31 @@ fn offline_timeline_plays_a_dropped_report_and_keeps_its_position() {
     render(&mut desk, 8.2, vec![], Some(control("Close recording")));
     assert!(desk.report.is_none() && matches!(desk.page, Page::Report));
 }
+
+#[test]
+fn timeline_uses_the_last_start_marker_and_a_recording_clock() {
+    let status = json!({"session":"a"});
+    let event = |seq, ms, kind| json!({"session":"a","seq":seq,"ms":ms,"event":kind});
+    let rows = [
+        event(1, 50, "listening"),
+        event(2, 500, "recording"),
+        event(3, 900, "step"),
+        event(4, 1010, "recording"),
+        event(5, 1020, "step"),
+    ];
+    let mut capture = Inspector::live(&status);
+    capture.append_recorded(&rows).unwrap();
+    capture.append_recorded(&[event(6, 1030, "step")]).unwrap();
+    assert_eq!(capture.len(), 3);
+    assert_eq!(capture.rows[0]["seq"], 4);
+    assert!(capture.rows[0].get("gap").is_none());
+    assert!(capture.rows[0]["before"].is_null());
+    assert_eq!(capture.rows[0]["ms"], 0);
+    assert_eq!(capture.rows[1]["ms"], 10);
+    assert_eq!(capture.rows[2]["ms"], 20);
+
+    let mut startup = Inspector::live(&status);
+    startup.append_recorded(&rows[..1]).unwrap();
+    assert_eq!(startup.rows[0]["event"], "listening");
+    assert_eq!(startup.rows[0]["ms"], 50);
+}

@@ -169,10 +169,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
         if link(ui, tail(build, 124.), "Enter BOOTSEL") {
             d.confirm = Some(workspace::Destructive::Bootsel);
         }
-    } else if d.status["record"].is_string()
-        && d.active()
-        && link(ui, tail(build, 106.), "Recording")
-    {
+    } else if d.recording() && link(ui, tail(build, 106.), "Recording") {
         d.tab = Tab::Tests;
     }
     let gap = if short { 14. } else { 29. };

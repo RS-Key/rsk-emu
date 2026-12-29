@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+- **Temporary key** is on by default below **Key name**. Turn it off
+  to save a new key in the library. A clock and **Temporary** label
+  mark running keys that lose their credentials when stopped. Existing
+  storage preferences still apply.
+- Choose **Start recording** in Timeline or Workbench to save new events
+  from a running key. **Stop recording** opens the result in Timeline
+  and leaves the key running. Each recording gets a separate folder in
+  the emulator library. Workbench keeps showing live events between runs.
 - The desktop enables BOOT gestures by default on button keys with
   manual confirmation. **Click BOOT** and **Hold** use the same layout
   as **Press BOOT** and **Deny**. The CLI still requires `--free-button`.

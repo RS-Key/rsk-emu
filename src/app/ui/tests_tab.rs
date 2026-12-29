@@ -19,9 +19,6 @@ impl Default for Settings {
         }
     }
 }
-fn recording(d: &Device) -> bool {
-    d.status["record"].is_string()
-}
 fn progress(d: &Device) -> String {
     let series = &d.status["series"];
     if series.is_object() {
@@ -33,7 +30,7 @@ fn progress(d: &Device) -> String {
 fn recording_pane(ui: &mut Ui, d: &mut Device, r: Rect) {
     let h = row(r, 0., 40.);
     header(ui, h, "Session recording");
-    let active = recording(d);
+    let active = d.recording();
     right(
         ui,
         inset(h, 16.),
@@ -53,23 +50,7 @@ fn recording_pane(ui: &mut Ui, d: &mut Device, r: Rect) {
         {
             ui.ctx().copy_text(dir);
         }
-        if !d.can("stop-recording") {
-            slot.disable();
-        }
-        if button(
-            &mut slot,
-            cell(row(area, 124., 32.), 0., 156.),
-            "Finish recording",
-            Icon::Record,
-        )
-        .clicked()
-        {
-            d.send(
-                ui.ctx(),
-                "Finishing recording…",
-                json!({"action":"stop-recording"}),
-            );
-        }
+        capture::stop(&mut slot, d, cell(row(area, 124., 32.), 0., 156.));
     } else {
         if d.browse.is_some() || !d.can("record") {
             slot.disable();
@@ -78,32 +59,18 @@ fn recording_pane(ui: &mut Ui, d: &mut Device, r: Rect) {
             &mut slot,
             cell(controls, 0., controls.width() - 114.),
             &mut d.tests.path,
-            "Choose output directory",
+            "Emulator library",
         );
         if button(&mut slot, tail(controls, 106.), "Browse…", Icon::Folder).clicked() {
             d.browse = Some(dialogs::browse(ui.ctx(), dialogs::Kind::Folder));
         }
-        if d.tests.path.is_empty() {
-            slot.disable();
-        }
-        if control(
+        let directory = path(&d.tests.path);
+        capture::start(
             &mut slot,
-            cell(row(area, 124., 32.), 0., 150.),
-            "Start recording",
-            Icon::Record,
-            PRIMARY,
-        )
-        .clicked()
-        {
-            match std::path::absolute(&d.tests.path) {
-                Ok(dir) => d.send(
-                    ui.ctx(),
-                    "Starting recording…",
-                    json!({"action":"record","directory":dir}),
-                ),
-                Err(e) => d.message = e.to_string(),
-            }
-        }
+            d,
+            cell(row(area, 124., 32.), 0., 156.),
+            directory.as_deref(),
+        );
     }
 }
 fn number(ui: &mut Ui, r: Rect, name: &str, v: &mut u32, range: std::ops::RangeInclusive<u32>) {

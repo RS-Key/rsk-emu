@@ -8,6 +8,17 @@ fn validate_name_paths_and_presence_before_launch() {
     let mut draft = Draft::default();
     let default = draft.plan().unwrap();
     assert!(!default.auto && default.free_button && !default.export_only);
+    assert!(default.record.is_none());
+    let mut launch = Draft::from(NewKey {
+        record: Some("startup".into()),
+        ..defaults()
+    });
+    assert_eq!(
+        launch.plan().unwrap().record.as_deref(),
+        Some(Path::new("startup"))
+    );
+    launch.record.clear();
+    assert!(launch.plan().unwrap().record.is_none());
     assert!(!defaults().free_button, "CLI start must still opt in");
     draft.key.free_button = false;
     assert!(!draft.plan().unwrap().free_button);
@@ -243,4 +254,103 @@ fn desktop_resolves_gestures_for_profiles_and_snapshots_without_a_preview() -> R
         assert_eq!(key.free_button, button);
     }
     Ok(())
+}
+
+#[test]
+fn temporary_key_is_on_the_device_tab_and_switches_the_launch_action() {
+    for light in [false, true] {
+        let prefs = Preferences {
+            light,
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        prefs.apply(&ctx);
+        let mut draft = Draft::new_key(prefs);
+        let draw = |draft: &mut Draft, events, size| {
+            let frame = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            let content = Desktop::default().shell(ui);
+                            draft.show(ui, content, &json!({"host":false}), false);
+                        });
+                },
+            );
+            frame
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t)
+                        if !t.galley.elided
+                            && s.clip_rect
+                                .expand(1.)
+                                .contains_rect(Rect::from_min_size(t.pos, t.galley.size())) =>
+                    {
+                        Some((
+                            t.galley.text().to_owned(),
+                            Rect::from_min_size(t.pos, t.galley.size()),
+                        ))
+                    }
+                    _ => None,
+                })
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let render = |draft: &mut Draft, events| draw(draft, events, MIN_WINDOW);
+        let initial = render(&mut draft, vec![]);
+        assert!(
+            initial.contains_key("Temporary key"),
+            "missing switch on Device {initial:?}"
+        );
+        assert!(initial["Key name"].bottom() < initial["Temporary key"].top());
+        assert!(initial["Temporary key"].bottom() < initial["Device profile"].top());
+        assert!(initial.contains_key("Stopping this key deletes its credentials."));
+        assert!(initial.contains_key("Start temporary key"));
+        let pos = initial["Temporary key"].center();
+        let click = || {
+            let mut events = vec![egui::Event::PointerMoved(pos)];
+            events.extend([true, false].map(|pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: Default::default(),
+            }));
+            events
+        };
+        let saved = render(&mut draft, click());
+        assert!(saved.contains_key("Create") && saved.contains_key("Create and start"));
+        assert!(!saved.contains_key("Start temporary key"));
+        assert!(saved.contains_key("The library keeps this key and its credentials."));
+        render(&mut draft, vec![]);
+        assert!(render(&mut draft, click()).contains_key("Start temporary key"));
+        let mut old = Draft::new_key(toml::from_str("keep = true").unwrap());
+        assert!(render(&mut old, vec![]).contains_key("Create and start"));
+        old.apply_defaults(
+            Preferences {
+                keep: true,
+                ..prefs
+            },
+            prefs,
+        );
+        assert!(render(&mut old, vec![]).contains_key("Start temporary key"));
+        let mut profile = Draft::from_profile("builtin/fido-only", "test");
+        assert!(render(&mut profile, vec![]).contains_key("Start temporary key"));
+        let mut pico = Draft::for_board(prefs, board::Kind::Pico);
+        let full = draw(&mut pico, vec![], vec2(1440., 900.));
+        assert!(full.contains_key("Run the applets on the host."));
+        draft.store = "my-store".into();
+        let stored = render(&mut draft, vec![]);
+        assert!(!stored.contains_key("Temporary key"));
+        assert!(stored.contains_key("Start key"));
+        assert_eq!(
+            draft.plan().unwrap().store.as_deref(),
+            Some(Path::new("my-store"))
+        );
+    }
 }

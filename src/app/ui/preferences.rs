@@ -267,7 +267,7 @@ impl Desktop {
                     &[(false, "RP2350-One"), (true, "Token2 Pico")],
                 );
                 let a = band(ui, ROW);
-                switch(ui, a, "Keep in library", &mut prefs.keep);
+                temporary_switch(ui, a, &mut prefs.keep);
                 line(ui, a);
                 ui.add_space(12.);
                 ui.weak("The button board choice changes the model only.");

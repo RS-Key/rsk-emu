@@ -146,7 +146,7 @@ impl Desktop {
         {
             d.reobserve();
         }
-        d.inspector.pause();
+        d.capture.pause();
         d.board.lock();
         d.confirm = None;
         d.settings = false;

@@ -66,36 +66,59 @@ impl Desktop {
             return;
         }
 
-        let center = r.center();
-        let dragging = ui.input(|i| !i.raw.hovered_files.is_empty());
-        if dragging {
-            let target = r.shrink(16.);
-            ui.painter().rect_filled(target, 8, tone(ui, PICK));
-            outline(ui, target, BLUE);
+        empty_timeline(ui, r, None, &mut self.opening);
+    }
+}
+
+pub(super) fn empty_timeline(
+    ui: &mut Ui,
+    r: Rect,
+    key: Option<&mut Device>,
+    opening: &mut Option<dialogs::Recording>,
+) {
+    let center = r.center() - vec2(0., 12.);
+    let dragging = ui.input(|i| !i.raw.hovered_files.is_empty());
+    if dragging {
+        let target = r.shrink(16.);
+        ui.painter().rect_filled(target, 8, tone(ui, PICK));
+        outline(ui, target, BLUE);
+    }
+    timeline_art(ui, center - vec2(0., 72.));
+    let actions = Rect::from_center_size(center + vec2(0., 86.), vec2(328., 38.));
+    if let Some(d) = key {
+        caption(
+            ui,
+            center,
+            "Not recording",
+            "View live events in Workbench or start recording to save new events.",
+        );
+        capture::start(ui, d, cell(actions, 0., 158.), None);
+        if button(ui, tail(actions, 158.), "Open recording", Icon::Folder).clicked() {
+            *opening = Some(Default::default());
         }
-        timeline_art(ui, center - vec2(0., 72.));
+    } else {
         caption(
             ui,
             center,
             "Session playback",
             "Review recorded events without starting a virtual key.",
         );
-        let open = Rect::from_center_size(center + vec2(0., 86.), vec2(158., 38.));
+        let open = Rect::from_center_size(actions.center(), vec2(158., 38.));
         if control(ui, open, "Open recording", Icon::Folder, PRIMARY).clicked() {
-            self.opening = Some(Default::default());
+            *opening = Some(Default::default());
         }
-        ui.painter().text(
-            center + vec2(0., 132.),
-            Align2::CENTER_CENTER,
-            "Drop a session folder, report.json or trace.zip here.",
-            small(),
-            tone(ui, SUB),
-        );
-        if self.opening.is_none() && ui.memory(|m| m.top_modal_layer().is_none()) {
-            let files = ui.input(|i| i.raw.dropped_files.clone());
-            if !files.is_empty() {
-                self.opening = Some(dialogs::Recording::dropped(ui.ctx(), &files));
-            }
+    }
+    ui.painter().text(
+        center + vec2(0., 132.),
+        Align2::CENTER_CENTER,
+        "Drop a session folder, report.json or trace.zip here.",
+        small(),
+        tone(ui, SUB),
+    );
+    if opening.is_none() && ui.memory(|m| m.top_modal_layer().is_none()) {
+        let files = ui.input(|i| i.raw.dropped_files.clone());
+        if !files.is_empty() {
+            *opening = Some(dialogs::Recording::dropped(ui.ctx(), &files));
         }
     }
 }

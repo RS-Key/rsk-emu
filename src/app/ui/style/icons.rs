@@ -35,6 +35,7 @@ pub(in super::super) enum Icon {
     Link,
     Unlink,
     Record,
+    Stop,
     Copy,
     Check,
     Alert,
@@ -363,6 +364,9 @@ pub(in super::super) fn icon(ui: &Ui, at: Pos2, i: Icon, c: Color32) {
         }
         Icon::Record => {
             p.circle_stroke(at, 5., edge);
+        }
+        Icon::Stop => {
+            p.rect_filled(Rect::from_center_size(at, vec2(10., 10.)), 2, c);
         }
         Icon::Alert => {
             path(&[(0., -6.), (6., 5.), (-6., 5.), (0., -6.)]);

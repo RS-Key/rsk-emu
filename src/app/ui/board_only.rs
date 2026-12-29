@@ -185,7 +185,11 @@ impl Desktop {
             let exit = tool(ui, back, "Show full interface (Esc)", Icon::Expand).clicked()
                 || ui.input(|i| i.focused) && shortcuts::LOCK.tapped(ui.ctx())
                 || keys && shortcuts::BOARD_ONLY.tapped(ui.ctx());
-            let area = below(bounds, TOOLBAR);
+            let mut area = below(bounds, TOOLBAR);
+            if d.temporary() {
+                workspace::temporary_badge(ui, row(area, 4., 24.));
+                area = below(area, 28.);
+            }
             let mut canvas = child(ui, ("board-only", path), area);
             if exit {
                 canvas.disable();

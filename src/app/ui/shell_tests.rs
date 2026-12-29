@@ -64,6 +64,31 @@ fn review_is_passive_and_live_requires_a_new_observation() {
 }
 
 #[test]
+fn timeline_waits_for_record_even_when_workbench_has_events() {
+    let mut desk = waiting();
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    desk.switch_view(View::Timeline);
+    let idle = focus_frame(&mut desk, &ctx, vec![]);
+    for name in [
+        "Not recording",
+        "Start recording",
+        "Open recording",
+        "Return to live",
+    ] {
+        assert!(
+            idle.iter().any(|label| label == name),
+            "missing {name} in {idle:?}"
+        );
+    }
+    for name in ["Play", "Event details", "Follow live", "Stop recording"] {
+        assert!(!idle.iter().any(|label| label == name), "{name}");
+    }
+    desk.switch_view(View::Workbench);
+    assert_eq!(desk.devices[&PathBuf::from("second")].inspector.cursor(), 1);
+}
+
+#[test]
 fn normal_launch_leaves_the_new_key_dialog_closed() {
     let mut desk = Desktop::new(None, None);
     desk.update_saved(json!([]));
@@ -484,6 +509,12 @@ fn shortcuts_ignore_key_repeat_modals_and_text_focus() {
 #[test]
 fn desktop_keeps_board_controls_and_inspector_in_their_reference_regions() {
     let mut desk = waiting();
+    let key = desk.devices.get_mut(&PathBuf::from("second")).unwrap();
+    key.status["record"] = json!("active");
+    key.capture = inspector::Inspector::live(&key.status);
+    key.capture
+        .append_recorded(&[json!({"event":"recording","session":"second","seq":2,"ms":500})])
+        .unwrap();
     let ctx = egui::Context::default();
     configure(&ctx);
     let mut render = |view| {
@@ -519,6 +550,8 @@ fn desktop_keeps_board_controls_and_inspector_in_their_reference_regions() {
     assert!(bench["Press BOOT"].y > bench["Rotate"].y);
     assert!(bench["Tests"].x < 240.);
     let review = render(View::Timeline);
+    assert!(review.contains_key("Stop recording"));
+    assert!(!review.contains_key("Start recording"));
     assert!(review["Event details"].x > 390.);
     assert!(review["Return to live"].x > 900.);
     assert!(!review.contains_key("Press BOOT"));
@@ -686,4 +719,46 @@ fn board_only_ends_when_the_selected_key_stops() {
     let next = desk.running().unwrap();
     assert!(next.prompt.is_null() && !next.can("touch"));
     assert!(desk.devices.values().all(|d| d.activity.is_none()));
+}
+
+#[test]
+fn temporary_marker_survives_view_switches_and_does_not_replace_connection_state() {
+    let mut desk = waiting();
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let path = PathBuf::from("second");
+    for d in desk.devices.values_mut() {
+        d.status["actions"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("restore"));
+    }
+    for view in [View::Focus, View::Workbench, View::Timeline] {
+        desk.switch_view(view);
+        let labels = focus_frame(&mut desk, &ctx, vec![]);
+        assert!(
+            labels.iter().any(|t| t == "Temporary"),
+            "no marker in {view:?}"
+        );
+        assert!(labels.iter().any(|t| t == "Connected"));
+        if view == View::Workbench {
+            assert!(labels.iter().any(|t| t == "Temporary keys"));
+        }
+    }
+    desk.switch_view(View::Focus);
+    desk.devices.get_mut(&path).unwrap().board.only = true;
+    let compact = focus_frame(&mut desk, &ctx, vec![]);
+    assert!(compact.iter().any(|t| t == "Temporary"));
+    desk.devices.get_mut(&path).unwrap().board.only = false;
+    focus_frame(&mut desk, &ctx, vec![]);
+    let d = desk.devices.get_mut(&path).unwrap();
+    d.status["actions"] = json!(["stop", "power-cycle"]);
+    for id in [Value::Null, json!("saved")] {
+        desk.devices.get_mut(&path).unwrap().status["device_id"] = id;
+        assert!(
+            !focus_frame(&mut desk, &ctx, vec![])
+                .iter()
+                .any(|t| t == "Temporary")
+        );
+    }
 }

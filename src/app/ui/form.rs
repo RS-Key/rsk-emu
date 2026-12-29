@@ -42,6 +42,13 @@ enum Pane {
     Input,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Storage {
+    Temporary,
+    Library,
+    Directory,
+}
+
 pub(super) struct Draft {
     pub(super) pico: Option<bool>,
     pane: Pane,
@@ -59,7 +66,7 @@ pub(super) struct Draft {
     revision: String,
     features: String,
     build_id: String,
-    persistent: bool,
+    pub(super) persistent: bool,
     auto_export: bool,
     advanced: bool,
     details: Value,
@@ -169,7 +176,6 @@ impl Draft {
     pub(super) fn from_profile(id: &str, name: &str) -> Self {
         Self {
             profile: format!("@{id}"),
-            persistent: true,
             name: name.into(),
             ..Self::default()
         }
@@ -324,12 +330,16 @@ impl Draft {
         }
         ui.add_space(8.);
     }
-    fn state(&mut self, ui: &mut Ui) {
-        if self.key.target.control.is_none() && self.store.is_empty() {
-            let a = band(ui, 46.);
-            switch(ui, a, "Keep in library", &mut self.persistent);
-            line(ui, a);
+    fn storage(&self) -> Storage {
+        if !self.store.is_empty() {
+            Storage::Directory
+        } else if self.persistent && self.key.target.control.is_none() {
+            Storage::Library
+        } else {
+            Storage::Temporary
         }
+    }
+    fn state(&mut self, ui: &mut Ui) {
         let r = band(ui, 46.);
         label(ui, r, "Restore snapshot", body(), INK);
         if link(ui, cell(r, r.width() - 225., 108.), "Snapshots") {
@@ -339,8 +349,20 @@ impl Draft {
             self.browse = Some(library::Kind::Device);
         }
         self.file(ui, File::Restore, "Restore", "Optional snapshot directory");
-        self.file(ui, File::Store, "Store", "Leave empty for a temporary key");
-        self.file(ui, File::Record, "Record", "Optional recording directory");
+        self.file(
+            ui,
+            File::Store,
+            "Store",
+            "Optional directory outside the library",
+        );
+        if self.key.record.is_some() {
+            self.file(
+                ui,
+                File::Record,
+                "Record from startup",
+                "Clear to start without recording",
+            );
+        }
         self.file(ui, File::Secrets, "Secrets", "Optional secrets file");
         let fw = band(ui, 48.);
         line(ui, fw);
@@ -703,8 +725,14 @@ impl Draft {
             .unwrap_or_else(|| self.error.clone());
         line(ui, area);
         let bar = inset(footer(r, foot), 20.);
-        let save = self.persistent && self.store.is_empty();
-        let width = if save { 316. } else { 188. };
+        let storage = self.storage();
+        let save = storage == Storage::Library;
+        let (launch_label, launch_width) = match storage {
+            Storage::Library => ("Create and start", 152.),
+            Storage::Temporary => ("Start temporary key", 178.),
+            Storage::Directory => ("Start key", 108.),
+        };
+        let width = launch_width + if save { 164. } else { 80. };
         let actions = tail(row(bar, (foot - 35.) / 2., 35.), width);
         let cancel = control(
             &mut page,
@@ -722,12 +750,8 @@ impl Draft {
             save && button(&mut start_ui, cell(actions, 80., 76.), "Create", Icon::None).clicked();
         let launch = control(
             &mut start_ui,
-            tail(actions, if save { 152. } else { 108. }),
-            if save {
-                "Create and start"
-            } else {
-                "Start key"
-            },
+            tail(actions, launch_width),
+            launch_label,
             Icon::Add,
             PRIMARY,
         )

@@ -203,7 +203,7 @@ fn board_only_shows_only_current_button_requests_and_accepts_both_answers() {
             .collect::<BTreeMap<_, _>>()
         };
         let d = desk.devices.get_mut(&path).unwrap();
-        d.status["actions"] = json!(["touch", "deny", "button"]);
+        d.status["actions"] = json!(["touch", "deny", "button", "restore"]);
         d.prompt = json!({"request":"q","kind":"presence","actions":["touch","deny"]});
         assert!(draw(&mut desk, vec![]).is_empty());
         let d = desk.devices.get_mut(&path).unwrap();
