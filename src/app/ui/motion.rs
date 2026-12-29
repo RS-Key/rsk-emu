@@ -9,7 +9,7 @@ use egui::{Context, Id, Vec2};
 
 pub(super) const HOVER: f32 = 0.160;
 const SWITCH: f64 = 0.230;
-const THEME: f64 = 0.460;
+pub(super) const THEME: f64 = 0.460;
 
 // Headless and software renderers can present without vsync. Pace only the
 // next decorative frame. Input and device updates still wake the UI directly.

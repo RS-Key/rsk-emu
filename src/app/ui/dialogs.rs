@@ -79,6 +79,25 @@ pub(super) struct Recording {
     pub closed: bool,
 }
 impl Recording {
+    pub fn dropped(ctx: &egui::Context, files: &[egui::DroppedFile]) -> Self {
+        let mut dialog = Self::default();
+        if let [file] = files
+            && let Some(path) = &file.path
+        {
+            dialog.file = path.display().to_string();
+            dialog.read(ctx, path.clone());
+        } else {
+            dialog.error = "Choose one recording file or folder.".into();
+        }
+        dialog
+    }
+
+    fn read(&mut self, ctx: &egui::Context, path: PathBuf) {
+        self.load = Some(Job::spawn(ctx, move || {
+            inspector::Inspector::from_report(&path)
+        }));
+    }
+
     pub fn show(&mut self, ctx: &egui::Context) -> Option<inspector::Inspector> {
         if let Some(result) = Job::take(&mut self.load) {
             match result {
@@ -132,10 +151,7 @@ impl Recording {
                     launch.disable();
                 }
                 if control(&mut launch, open, "Open", Icon::None, PRIMARY).clicked() {
-                    let path = PathBuf::from(&self.file);
-                    self.load = Some(Job::spawn(ctx, move || {
-                        inspector::Inspector::from_report(&path)
-                    }));
+                    self.read(ctx, PathBuf::from(&self.file));
                 }
             });
             if self.load.is_some() {

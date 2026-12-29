@@ -140,7 +140,7 @@ impl Desktop {
     pub(super) fn selected_id(&self) -> Option<&str> {
         match &self.page {
             Page::Key(p) => self.devices.get(p)?.status["device_id"].as_str(),
-            Page::Library | Page::Focus => self.library.selected_device(),
+            Page::Library | Page::Focus | Page::Workbench => self.library.selected_device(),
             _ => None,
         }
     }
@@ -193,7 +193,13 @@ impl Desktop {
                     return false;
                 }
             }
-            Page::Library | Page::New | Page::Report => return false,
+            Page::Report if self.report.is_some() => return false,
+            Page::Workbench | Page::Report => {
+                if self.opening.is_some() || self.running().is_none() {
+                    return false;
+                }
+            }
+            Page::Library | Page::New => return false,
         }
         if let Some(key) = self.running() {
             self.select(key.path.clone());
@@ -203,7 +209,9 @@ impl Desktop {
             true
         } else {
             self.last = None;
-            self.page = Page::Focus;
+            if !focus {
+                self.page = Page::idle(self.prefs.view);
+            }
             !focus
         }
     }

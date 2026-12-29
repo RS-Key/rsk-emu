@@ -320,20 +320,16 @@ impl Desktop {
             {
                 self.settings = None;
             }
-            if control(
-                ui,
-                tail(footer, 134.),
-                "Apply settings",
-                Icon::None,
-                PRIMARY,
-            )
-            .clicked()
-            {
+            let apply = tail(footer, 134.);
+            if control(ui, apply, "Apply settings", Icon::None, PRIMARY).clicked() {
                 prefs.view = self.prefs.view;
                 self.draft.apply_defaults(self.prefs, prefs);
+                if prefs.light != self.prefs.light {
+                    self.theme.switch(ctx, prefs, apply.center());
+                } else {
+                    prefs.apply(ctx);
+                }
                 self.prefs = prefs;
-                prefs.apply(ctx);
-                self.save_settings();
                 self.settings = None;
             }
         });

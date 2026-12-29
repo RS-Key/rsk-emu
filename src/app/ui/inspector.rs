@@ -10,6 +10,12 @@ use super::*;
 use std::collections::VecDeque;
 
 const HISTORY: usize = 512;
+
+pub(super) enum RecordingAction {
+    Open,
+    Close,
+}
+
 #[derive(Default)]
 pub(super) struct Inspector {
     session: String,
@@ -438,6 +444,35 @@ impl Inspector {
     pub fn show(&mut self, ui: &mut Ui) {
         self.layout(ui, self.saved());
     }
+    const OPEN_WIDTH: f32 = 138.;
+    const CLOSE_WIDTH: f32 = 34.;
+    const RECORDING_ACTIONS: f32 = Self::OPEN_WIDTH + 8. + Self::CLOSE_WIDTH;
+    pub fn recording(&mut self, ui: &mut Ui) -> Option<RecordingAction> {
+        let actions = tail(
+            inset(row(ui.max_rect(), 6., 34.), 16.),
+            Self::RECORDING_ACTIONS,
+        );
+        self.show(ui);
+        let open = button(
+            ui,
+            cell(actions, 0., Self::OPEN_WIDTH),
+            "Open recording",
+            Icon::Folder,
+        );
+        let close = tool(
+            ui,
+            tail(actions, Self::CLOSE_WIDTH),
+            "Close recording",
+            Icon::Close,
+        );
+        if open.clicked() {
+            Some(RecordingAction::Open)
+        } else if close.clicked() {
+            Some(RecordingAction::Close)
+        } else {
+            None
+        }
+    }
     pub fn review(&mut self, ui: &mut Ui) -> Option<Rect> {
         let r = self.timeline(ui, ui.max_rect());
         self.sequence(ui, r)
@@ -449,7 +484,11 @@ impl Inspector {
             let a = inset(h, 16.);
             label(
                 ui,
-                row(a, 6., 34.),
+                cell(
+                    row(a, 6., 34.),
+                    0.,
+                    a.width() - Self::RECORDING_ACTIONS - 8.,
+                ),
                 data["attempt"].as_u64().map_or_else(
                     || "Recorded session    ·    Read only".to_owned(),
                     |n| format!("Recorded session    ·    Attempt {n}    ·    Read only"),
@@ -466,7 +505,7 @@ impl Inspector {
                 self.source.display()
             );
             label(ui, row(a, 39., 28.), &sub, small(), SUB);
-            ui.interact(h, ui.id().with("path"), egui::Sense::hover())
+            ui.interact(row(a, 39., 28.), ui.id().with("path"), egui::Sense::hover())
                 .on_hover_text(sub);
             line(ui, h);
             r = below(r, 76.);

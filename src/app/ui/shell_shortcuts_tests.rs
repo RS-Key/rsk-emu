@@ -462,3 +462,43 @@ fn shortcuts_help_captures_device_keys_and_restores_focus() {
     assert!(desk.devices.values().all(|d| !d.busy()));
     assert!(!desk.help.active());
 }
+
+#[test]
+fn theme_shortcut_requests_a_reveal_only_with_motion() {
+    for animations in [true, false] {
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let mut desk = Desktop::default();
+        desk.prefs.animations = animations;
+        desk.prefs.apply(&ctx);
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1024., 768.))),
+                focused: true,
+                events: vec![egui::Event::Key {
+                    key: Key::T,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Default::default(),
+                }],
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    desk.shell(ui);
+                });
+            },
+        );
+        assert!(desk.prefs.light);
+        let capture = output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .any(|c| matches!(c, egui::ViewportCommand::Screenshot(_)));
+        assert_eq!(
+            capture, animations,
+            "T should reveal the new theme only when motion is enabled"
+        );
+        assert_eq!(ctx.theme() == egui::Theme::Light, !animations);
+    }
+}

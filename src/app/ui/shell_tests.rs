@@ -70,12 +70,12 @@ fn normal_launch_leaves_the_new_key_dialog_closed() {
     assert_eq!(desk.prefs.view, View::Focus);
     assert!(matches!(desk.page, Page::Focus));
     desk.switch_view(View::Workbench);
-    assert!(matches!(desk.page, Page::Focus));
+    assert!(matches!(desk.page, Page::Workbench));
     desk.switch_view(View::Focus);
     assert!(matches!(desk.page, Page::Focus));
     desk.switch_view(View::Timeline);
     assert!(desk.opening.is_none());
-    assert!(matches!(desk.page, Page::Focus));
+    assert!(matches!(desk.page, Page::Report));
     assert!(desk.devices.is_empty());
 
     assert!(matches!(
@@ -148,38 +148,34 @@ fn empty_focus_offers_creation_without_library_or_recording_links() {
 }
 
 #[test]
-fn empty_focus_footer_offers_only_saved_keys() {
+fn footer_opens_recordings_with_or_without_saved_keys() {
     let ctx = egui::Context::default();
     configure(&ctx);
     let mut desk = Desktop::default();
     desk.update_saved(json!([]));
-    assert!(
-        !click_count(&mut desk, &ctx),
-        "0 connected opened a menu without keys"
-    );
+    assert!(click_count(&mut desk, &ctx));
+    focus_frame(&mut desk, &ctx, vec![]);
+    let menu = focus_frame(&mut desk, &ctx, vec![]);
+    assert!(menu.iter().any(|s| s.starts_with("Open recording")));
+    assert!(menu.iter().any(|s| s == "Library"));
     desk.update_saved(json!([{"id":"0123456789abcdef0123456789abcdef","name":"Saved"}]));
     let saved = focus_frame(&mut desk, &ctx, vec![]);
     assert!(saved.iter().any(|s| s == "Key library"));
     assert!(!saved.iter().any(|s| s == "Open recording"));
-    assert!(click_count(&mut desk, &ctx), "saved key is unreachable");
     focus_frame(&mut desk, &ctx, vec![]);
     let menu = focus_frame(&mut desk, &ctx, vec![]);
     assert!(menu.iter().any(|s| s == "Saved"));
-    assert!(
-        !menu
-            .iter()
-            .any(|s| s == "Library" || s.starts_with("Open recording"))
-    );
+    assert!(menu.iter().any(|s| s.starts_with("Open recording")));
 
     desk.update_saved(json!([]));
     focus_frame(&mut desk, &ctx, vec![]);
     let empty = focus_frame(&mut desk, &ctx, vec![]);
     assert!(!empty.iter().any(|s| s == "Saved" || s == "Key library"));
-    assert!(!egui::Popup::is_any_open(&ctx));
+    assert!(empty.iter().any(|s| s.starts_with("Open recording")));
 }
 
 #[test]
-fn recording_actions_follow_the_running_key_even_without_usb() {
+fn recording_actions_stay_available_after_the_last_key_stops() {
     let ctx = egui::Context::default();
     configure(&ctx);
     let mut desk = Desktop::default();
@@ -198,20 +194,14 @@ fn recording_actions_follow_the_running_key_even_without_usb() {
     desk.sync_running();
     let menu = focus_frame(&mut desk, &ctx, vec![]);
     assert!(menu.iter().any(|s| s == "Saved"));
-    assert!(
-        !menu
-            .iter()
-            .any(|s| s == "Trial" || s.starts_with("Open recording"))
-    );
+    assert!(!menu.iter().any(|s| s == "Trial"));
+    assert!(menu.iter().any(|s| s.starts_with("Open recording")));
     desk.page = Page::Library;
     desk.report = Some(Default::default());
     let sidebar = focus_frame(&mut desk, &ctx, vec![]);
     assert!(sidebar.iter().any(|s| s == "Virtual keys"));
-    assert!(
-        !sidebar
-            .iter()
-            .any(|s| s == "Recordings" || s == "Recorded session")
-    );
+    assert!(sidebar.iter().any(|s| s == "Recordings"));
+    assert!(sidebar.iter().any(|s| s == "Recorded session"));
 }
 
 #[test]
@@ -242,15 +232,16 @@ fn discovery_opens_live_keys_in_focus_and_follows_the_last_one_out() {
     desk.devices.get_mut(&a).unwrap().status["process"] = json!(false);
     desk.sync_running();
     assert!(desk.last.is_none());
-    assert!(matches!(desk.page, Page::Focus));
+    assert!(matches!(desk.page, Page::Workbench));
     desk.switch_view(View::Timeline);
-    assert!(matches!(desk.page, Page::Focus));
+    assert!(matches!(desk.page, Page::Report));
     assert!(desk.opening.is_none());
 }
 
 #[test]
 fn discovery_preserves_deliberate_navigation() {
     let mut desk = waiting();
+    desk.report = Some(Default::default());
     for page in [Page::Library, Page::New, Page::Report] {
         desk.page = page;
         desk.sync_running();
@@ -562,4 +553,59 @@ fn diagnostics_offer_local_checks_only_on_the_host_tab() {
         assert!(visible("Desktop command"));
         assert!(!frame.shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("use of widget ID"))),"diagnostics controls share a widget ID");
     }
+}
+
+#[test]
+fn empty_desktop_opens_workbench_and_timeline_with_shortcuts() {
+    let press = |key| {
+        [true, false]
+            .map(|pressed| egui::Event::Key {
+                key,
+                pressed,
+                repeat: false,
+                modifiers: Default::default(),
+                physical_key: None,
+            })
+            .to_vec()
+    };
+    for light in [false, true] {
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let mut desk = Desktop::default();
+        desk.prefs.light = light;
+        desk.prefs.apply(&ctx);
+        desk.update_saved(json!([]));
+        focus_frame(&mut desk, &ctx, vec![]);
+        let workbench = focus_frame(&mut desk, &ctx, press(Key::Num2));
+        for name in ["Virtual keys", "New virtual key", "Library", "Recordings"] {
+            assert!(
+                workbench.iter().any(|s| s == name),
+                "Workbench missing {name}"
+            );
+        }
+        let timeline = focus_frame(&mut desk, &ctx, press(Key::Num3));
+        assert!(timeline.iter().any(|s| s == "Open recording"));
+        assert!(!timeline.iter().any(|s| s == "Return to live"));
+        let focus = focus_frame(&mut desk, &ctx, press(Key::Num1));
+        assert!(focus.iter().any(|s| s == board::PREVIEW_HINT));
+        assert!(desk.devices.is_empty() && desk.last.is_none() && desk.opening.is_none());
+    }
+}
+
+#[test]
+fn recording_dialog_survives_refresh_without_a_key() {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut desk = Desktop {
+        opening: Some(Default::default()),
+        doctor: json!({}),
+        next: Some(Instant::now() + Duration::from_secs(60)),
+        ..Default::default()
+    };
+    let _ = ctx.run(Default::default(), |ctx| desk.refresh(ctx));
+    assert!(
+        desk.opening.is_some(),
+        "refresh dismissed the recording picker"
+    );
+    assert!(desk.devices.is_empty());
 }

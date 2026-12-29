@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+- Open **Workbench** or **Timeline** without a virtual key. Drop a
+  session folder, `report.json` or `trace.zip` on the empty Timeline
+  to play back events without starting a key or connecting USB.
+- The new window theme spreads from the sun or moon when you click it
+  or press **T**. Reduced motion keeps the switch instant.
 - The desktop starts keys in **Export only** mode when the local USB/IP
   client is unavailable. The new key form and the running key show the mode.
 - **Lock** and **Escape** keep the board facing forward until you choose

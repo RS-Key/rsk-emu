@@ -74,10 +74,9 @@ fn action(ui: &mut Ui, r: Rect, name: &str, glyph: Icon, active: bool) -> bool {
 impl Desktop {
     pub(super) fn switch_view(&mut self, view: View) {
         let Some(path) = self.running().map(|d| d.path.clone()) else {
-            if view == View::Focus {
-                self.page = Page::Focus;
-                self.last = None;
-            }
+            self.page = Page::idle(view);
+            self.prefs.view = view;
+            self.last = None;
             return;
         };
         self.last = Some(path.clone());
@@ -134,7 +133,6 @@ impl Desktop {
                 SUB,
             );
         }
-        let running = self.running().is_some();
         let shortcuts = self.app_shortcuts(ui);
         let ctx = ui.ctx().clone();
         let keys = |binding: shortcuts::Binding| shortcuts && binding.tapped(&ctx);
@@ -148,7 +146,8 @@ impl Desktop {
         let strip = strip.shrink2(vec2(0., 4.));
         let selected = match self.page {
             Page::Focus => Some(View::Focus),
-            Page::Key(_) if running => Some(self.prefs.view),
+            Page::Workbench | Page::Library => Some(View::Workbench),
+            Page::Key(_) => Some(self.prefs.view),
             Page::Report => Some(View::Timeline),
             _ => None,
         };
@@ -165,11 +164,7 @@ impl Desktop {
         for (view, hotkey, glyph, rect, active) in buttons {
             let name = hotkey.name;
             let mut item = child(ui, name, rect);
-            let enabled = view == View::Focus || running;
-            if !enabled {
-                item.disable();
-            }
-            if (action(&mut item, rect, name, glyph, active) || keys(hotkey)) && enabled {
+            if action(&mut item, rect, name, glyph, active) || keys(hotkey) {
                 self.switch_view(view);
                 ui.ctx().request_repaint();
             }
@@ -203,14 +198,6 @@ impl Desktop {
             }
             self.page = Page::New;
         }
-        if keys(shortcuts::THEME) {
-            self.toggle_theme(ui.ctx());
-        }
-    }
-    fn toggle_theme(&mut self, ctx: &egui::Context) {
-        self.prefs.light = !self.prefs.light;
-        self.prefs.apply(ctx);
-        self.save_settings();
     }
     // Closing help returns focus to its button. Space and Enter still
     // activate that button, but application shortcuts remain available.
@@ -257,33 +244,29 @@ impl Desktop {
             .collect::<Vec<_>>();
         let count = format!("{connected} connected");
         let keys = cell(bar, 0., footer_width(ui, &count, lead));
-        let running = self.running().is_some();
-        let picker = (running || !self.saved_keys().is_empty())
-            .then(|| click(ui, keys, "key-picker", &count));
-        let hovered = picker.as_ref().is_some_and(egui::Response::hovered);
+        let picker = click(ui, keys, "key-picker", &count);
+        let hovered = picker.hovered() || picker.has_focus();
         footer_label(ui, keys, Icon::Key, &count, if hovered { INK } else { SUB });
-        if let Some(res) = picker {
-            if res.has_focus() {
-                outline(ui, res.rect, BLUE);
-            }
-            style::menu(&res).show(|ui| {
-                ui.set_width(245.);
-                egui::ScrollArea::vertical()
-                    .max_height(280.)
-                    .show(ui, |ui| {
-                        ui.set_width(245.);
-                        self.key_list(ui);
-                    });
-                if running && ui.button("Library").clicked() {
-                    self.page = Page::Library;
-                    ui.close();
-                }
-                if running && ui.button("Open recording…").clicked() {
-                    self.opening = Some(Default::default());
-                    ui.close();
-                }
-            });
+        if picker.has_focus() {
+            outline(ui, keys, BLUE);
         }
+        style::menu(&picker).show(|ui| {
+            ui.set_width(245.);
+            egui::ScrollArea::vertical()
+                .max_height(280.)
+                .show(ui, |ui| {
+                    ui.set_width(245.);
+                    self.key_list(ui);
+                });
+            if ui.button("Library").clicked() {
+                self.page = Page::Library;
+                ui.close();
+            }
+            if ui.button("Open recording…").clicked() {
+                self.opening = Some(Default::default());
+                ui.close();
+            }
+        });
         let name = format!("{} awaiting input", waiting.len());
         let pending = cell(bar, keys.width() + gap, footer_width(ui, &name, 12.));
         motion::changed(
@@ -341,22 +324,20 @@ impl Desktop {
         let short = tail(bar, footer_width(ui, "Shortcuts", lead));
         let theme = cell(bar, bar.width() - short.width() - gap - 36., 36.);
         let res = click(ui, theme, "theme", "Switch theme");
-        motion::changed(ui, res.id, theme, self.prefs.light, BLUE);
+        let light = !ui.visuals().dark_mode;
+        motion::changed(ui, res.id, theme, light, BLUE);
         icon(
             ui,
             theme.center(),
-            if self.prefs.light {
-                Icon::Dark
-            } else {
-                Icon::Light
-            },
+            if light { Icon::Dark } else { Icon::Light },
             if res.hovered() { BLUE } else { SUB },
         );
         if res.has_focus() {
             outline(ui, theme, BLUE);
         }
-        if res.clicked() {
-            self.toggle_theme(ui.ctx());
+        if res.clicked() || self.app_shortcuts(ui) && shortcuts::THEME.tapped(ui.ctx()) {
+            self.prefs.light = !self.prefs.light;
+            self.theme.switch(ui.ctx(), self.prefs, theme.center());
         }
         let about = cell(bar, 0., theme.left() - bar.left() - gap);
         style::right(
@@ -392,7 +373,7 @@ impl Desktop {
             }
             main = below(main, 30.);
         }
-        if matches!(self.page, Page::Library)
+        if matches!(self.page, Page::Library | Page::Workbench)
             || matches!(self.page, Page::Key(_)) && self.prefs.view == View::Workbench
         {
             let width = (r.width() * 0.17).clamp(204., 276.).round();

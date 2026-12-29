@@ -16,6 +16,7 @@ mod inspector;
 mod lcd;
 mod metadata;
 mod motion;
+mod offline;
 mod preferences;
 mod profiles;
 mod session;
@@ -24,6 +25,7 @@ mod shortcuts;
 mod sidebar;
 mod style;
 mod tests_tab;
+mod theme;
 mod workspace;
 
 use super::*;
@@ -138,16 +140,29 @@ fn warning(ui: &mut Ui, r: Rect, message: &str) {
 enum Page {
     #[default]
     Focus,
+    Workbench,
     New,
     Library,
     Key(PathBuf),
     Report,
 }
+
+impl Page {
+    fn idle(view: View) -> Self {
+        match view {
+            View::Focus => Self::Focus,
+            View::Workbench => Self::Workbench,
+            View::Timeline => Self::Report,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Desktop {
     page: Page,
     prefs: Preferences,
     motion: motion::Motion,
+    theme: theme::Reveal,
     help: shortcuts::Help,
     settings: Option<Preferences>,
     notice: String,
@@ -305,16 +320,13 @@ impl Desktop {
             self.library.focus(id);
             self.page = Page::Library;
         }
-        if !matches!(self.page, Page::Report)
+        if (!matches!(self.page, Page::Report) || self.opening.is_some())
             && let Some(view) = &mut self.report
         {
             view.pause();
         }
         self.settings(ctx);
         self.connection.show(ctx, &mut self.doctor);
-        if self.opening.is_some() && self.running().is_none() {
-            self.opening = None;
-        }
         if let Some(dialog) = self.opening.as_mut() {
             if let Some(report) = dialog.show(ctx) {
                 self.report = Some(report);
@@ -342,11 +354,10 @@ impl Desktop {
             line(ui, inset(edge, 12.));
             ui.add_space(12.);
             let on_key = matches!(self.page, Page::Key(_));
-            let running = self.running().is_some();
             for (name, glyph, target, visible) in [
                 ("Key settings", Icon::Settings, Some(Tab::Build), on_key),
                 ("Tests", Icon::Test, Some(Tab::Tests), on_key),
-                ("Recordings", Icon::Folder, None, running),
+                ("Recordings", Icon::Folder, None, true),
                 ("Library", Icon::Profiles, None, true),
             ] {
                 if !visible {
@@ -391,7 +402,7 @@ impl Desktop {
                     }
                 }
             }
-            if running && self.report.is_some() {
+            if self.report.is_some() {
                 let a = band(ui, 38.);
                 if link(ui, inset(a, 20.), "Recorded session") {
                     self.page = Page::Report;
@@ -448,6 +459,7 @@ impl Desktop {
                 board::dots(ui, content, self.prefs.grid);
             }
             Page::Focus => self.empty_focus(ui, content),
+            Page::Workbench => self.empty_workbench(ui, content),
             Page::Library => {
                 let mut area = child(ui, "library", inset(content.shrink(16.), 8.));
                 if let Some(p) = egui::ScrollArea::vertical()
@@ -628,12 +640,7 @@ impl Desktop {
                     });
                 }
             }
-            Page::Report => {
-                if let Some(view) = &mut self.report {
-                    view.density(self.prefs.compact);
-                    view.show(&mut child(ui, "recording", content));
-                }
-            }
+            Page::Report => self.recording(ui, content),
         }
         self.profile_picker(ui.ctx());
     }
@@ -650,12 +657,13 @@ impl eframe::App for Desktop {
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.motion.update(ctx, self.prefs);
-        let previous = self.prefs.view;
+        self.theme.frame(ctx, self.prefs);
+        let previous = self.prefs;
         self.refresh(ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ctx.style().visuals.panel_fill))
             .show(ctx, |ui| self.show(ui));
-        if self.prefs.view != previous {
+        if self.prefs != previous {
             self.save_settings();
         }
     }
