@@ -122,7 +122,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     let unavailable = state == State::Unavailable && !ui.visuals().dark_mode;
     let rom = !unavailable && d.active() && d.status["bootloader"] == true;
     if !rom && d.status["panel"].is_null() {
-        workspace::gestures(ui, d, row(left, 0., 180.));
+        workspace::gestures(ui, d, row(left, 0., 180.), prefs.hold_ms);
         metadata::summary(ui, d, below(left, 180.));
     } else {
         board::show(ui, d, left, prefs, keys);

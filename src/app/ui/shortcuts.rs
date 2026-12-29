@@ -53,7 +53,8 @@ pub(super) const VIEWS: [(View, Binding, Icon, f32); 3] = [
 ];
 pub(super) const CONFIRM: Binding = Binding::new(Key::Space, "Confirm with BOOT");
 pub(super) const ROTATE: Binding = Binding::new(Key::R, "Lock or unlock rotation");
-pub(super) const LOCK: Binding = Binding::new(Key::Escape, "Exit rotation");
+pub(super) const BOARD_ONLY: Binding = Binding::new(Key::B, "Toggle Board only");
+pub(super) const LOCK: Binding = Binding::new(Key::Escape, "Exit rotation or Board only");
 pub(super) const NEW: Binding = Binding::new(Key::N, "New key");
 pub(super) const PROFILES: Binding = Binding::new(Key::P, "Profiles");
 pub(super) const SETTINGS: Binding = Binding::new(Key::Comma, "Settings");
@@ -145,7 +146,7 @@ impl Help {
                     group(ui, "Navigation", VIEWS.map(|(_, binding, _, _)| binding));
                     let rule = band(ui, 1.);
                     line(ui, rule);
-                    group(ui, "Device", [CONFIRM, ROTATE, LOCK]);
+                    group(ui, "Device", [CONFIRM, ROTATE, BOARD_ONLY, LOCK]);
                     let rule = band(ui, 1.);
                     line(ui, rule);
                     group(ui, "Application", [NEW, PROFILES, SETTINGS, THEME, HELP]);

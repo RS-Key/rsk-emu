@@ -29,6 +29,7 @@ enum Rotation {
 #[derive(Default)]
 pub(super) struct Board {
     rotation: Rotation,
+    pub only: bool,
     pub pico: Option<bool>,
     pub rear: bool,
     flat: Option<bool>,
@@ -42,6 +43,7 @@ pub(super) struct Board {
 }
 impl Board {
     pub fn lock(&mut self) {
+        self.only = false;
         if self.rotating() {
             self.rotation = Rotation::Locked;
         }
@@ -290,11 +292,7 @@ fn boot(ui: &mut Ui, d: &mut Device, r: Rect, pico: bool, keys: bool) {
             ui.ctx().request_repaint();
         }
     }
-    let confirm = waiting
-        && d.status["request"].is_string()
-        && d.status["request"] == d.prompt["request"]
-        && session::enabled(&d.prompt, "touch")
-        && d.can("touch");
+    let confirm = d.can_answer("touch");
     if !confirm && (waiting || !d.can("button")) {
         return;
     }
@@ -623,6 +621,44 @@ impl Preview {
 pub(super) fn panel_rect(object: Rect) -> Rect {
     Model::get(Kind::Display).panel_rect(object)
 }
+
+fn fit(area: Rect, size: Vec2) -> Vec2 {
+    let scale = (area.width() * FIT / size.x)
+        .min(area.height() * FIT / size.y)
+        .max(0.01);
+    size * scale
+}
+
+fn face_input(ui: &mut Ui, d: &mut Device, object: Rect, kind: Kind, keys: bool, flat: bool) {
+    if d.status["bootloader"] == true {
+        d.contact = None;
+        if kind == Kind::Display && !d.board.rear {
+            fill(ui, panel_rect(object), FIELD);
+        }
+    } else if d.board.accepts_input() {
+        if kind == Kind::Display {
+            let image = if flat { object } else { panel_rect(object) };
+            // Reserve the touchscreen even while the first frame is loading.
+            ui.interact(image, ui.id().with("lcd-drag"), egui::Sense::drag());
+            panel(ui, d, image);
+        } else {
+            boot(ui, d, object, kind == Kind::Pico, keys);
+        }
+    }
+}
+
+pub(super) fn aspect(ctx: &egui::Context, kind: Kind) -> f32 {
+    let size = Model::get(kind).texture(ctx, false).board.size_vec2();
+    size.x / size.y
+}
+
+pub(super) fn fixed(ui: &mut Ui, d: &mut Device, area: Rect, kind: Kind, keys: bool) {
+    let tex = Model::get(kind).texture(ui.ctx(), false);
+    let object = Rect::from_center_size(area.center(), fit(area, tex.board.size_vec2()));
+    tex.paint(ui, object);
+    face_input(ui, d, object, kind, keys, false);
+}
+
 pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, keys: bool) {
     let rom = d.status["bootloader"] == true;
     let display = display_model(&d.status);
@@ -653,11 +689,16 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
         row(r, top, r.height() - top - bottom)
     };
     dots(ui, stage, prefs.grid);
+    let header = inset(row(r, 0., top), 16.);
+    let only = Rect::from_center_size(tail(header, 110.).center(), vec2(110., 32.));
     if focus {
-        for x in [r.left() + 36., r.right() - 36.] {
-            for y in [r.top() + 36., r.bottom() - 36.] {
-                icon(ui, egui::pos2(x, y), Icon::Add, MUTED);
-            }
+        let corners = r.shrink(36.);
+        for corner in [
+            corners.left_top(),
+            corners.left_bottom(),
+            corners.right_bottom(),
+        ] {
+            icon(ui, corner, Icon::Add, MUTED);
         }
     } else {
         let head = inset(row(r, 0., top), 20.);
@@ -674,19 +715,25 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
             strong(16.),
             INK,
         );
-        right(
-            ui,
-            head,
-            if rom {
-                "PICOBOOT · MSC"
-            } else if display {
-                "240 × 320"
-            } else {
-                "BOOT"
-            },
-            MUTED,
-        );
+        if head.width() >= 350. {
+            right(
+                ui,
+                cell(head, 0., head.width() - 122.),
+                if rom {
+                    "PICOBOOT · MSC"
+                } else if display {
+                    "240 × 320"
+                } else {
+                    "BOOT"
+                },
+                MUTED,
+            );
+        }
     }
+    let enter = d.active()
+        && ui.is_enabled()
+        && (button(ui, only, "Board only", Icon::Window).clicked()
+            || keys && shortcuts::BOARD_ONLY.tapped(ui.ctx()));
     let bar = if focus {
         let start = if dock { bottom * 0.26 } else { bottom * 0.5 };
         row(r, r.height() - bottom + start - 21., 42.)
@@ -695,11 +742,6 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     };
     tools(ui, d, bar, prefs, display, keys);
     let flat = !rom && display && d.board.flat.unwrap_or(prefs.flat) && !d.board.rotating();
-    let gestures = !rom
-        && !display
-        && d.board.accepts_input()
-        && session::enabled(&d.status, "button")
-        && d.status["waiting"] != true;
     let area = if focus {
         row(r, top, r.height() - top - bottom)
     } else {
@@ -727,11 +769,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
         let size = tex
             .as_ref()
             .map_or(vec2(240., 320.), |tex| tex.board.size_vec2());
-        let scale = (area.width() * FIT / size.x)
-            .min(area.height() * FIT / size.y)
-            .max(0.01)
-            * zoom;
-        let drawn = size * scale;
+        let drawn = fit(area, size) * zoom;
         let extent = drawn.max(area.size());
         egui::ScrollArea::both()
             .auto_shrink([false, false])
@@ -746,20 +784,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
                 if let Some(tex) = tex {
                     tex.paint(canvas, object);
                 }
-                if rom {
-                    if display && !d.board.rear {
-                        fill(canvas, panel_rect(object), FIELD);
-                    }
-                } else if d.board.accepts_input() {
-                    if display {
-                        let image = if flat { object } else { panel_rect(object) };
-                        // Reserve the touchscreen even while the first frame is loading.
-                        canvas.interact(image, canvas.id().with("lcd-drag"), egui::Sense::drag());
-                        panel(canvas, d, image);
-                    } else {
-                        boot(canvas, d, object, pico, keys);
-                    }
-                }
+                face_input(canvas, d, object, kind, keys, flat);
             });
     }
     let caption = if d.board.rotating() {
@@ -819,54 +844,21 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
                 tone(ui, SUB),
             );
         }
-    } else if gestures {
-        let mut controls = child(
-            ui,
-            "button",
-            Rect::from_center_size(egui::pos2(r.center().x, cy), vec2(222., 36.)),
-        );
-        if !d.can("button") {
-            controls.disable();
-        }
-        for (i, (name, gesture)) in [("Click BOOT", "click"), ("Hold", "hold")]
-            .into_iter()
-            .enumerate()
-        {
-            let a = cell(controls.max_rect(), i as f32 * 115., 107.);
-            if button(&mut controls, a, name, Icon::None).clicked() {
-                d.send(
-                    ui.ctx(),
-                    "Sending gesture…",
-                    if i == 1 {
-                        json!({"action":"button","gesture":gesture,"duration":prefs.hold_ms})
-                    } else {
-                        json!({"action":"button","gesture":gesture})
-                    },
-                );
-            }
-        }
-    } else if dock && d.state() == State::Waiting && d.board.accepts_input() {
+    } else if dock && let Some(actions) = buttons::Row::board(d, prefs.hold_ms) {
         let size = if focus {
             vec2(320., 62.)
         } else {
             vec2(263., 39.)
         };
         let dock = Rect::from_center_size(egui::pos2(r.center().x, cy), size);
-        if focus {
+        let controls = if focus {
             ui.painter().rect_filled(dock, 10, tone(ui, BG));
             outline(ui, dock, LINE);
-        }
-        // A focused widget owns Space temporarily, but the key binding hasn't changed.
-        workspace::response(
-            ui,
-            d,
-            if focus {
-                dock.shrink(ui.spacing().item_spacing.x)
-            } else {
-                dock
-            },
-            prefs.shortcuts,
-        );
+            dock.shrink(ui.spacing().item_spacing.x)
+        } else {
+            dock
+        };
+        actions.show(ui, d, controls, prefs.shortcuts);
     } else if dock && !focus {
         let status = if d.state() == State::Waiting {
             "Input locked"
@@ -882,6 +874,12 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
             small(),
             tone(ui, SUB),
         );
+    }
+    if enter {
+        d.contact = None;
+        d.board.lock();
+        d.board.only = true;
+        ui.ctx().request_repaint();
     }
 }
 

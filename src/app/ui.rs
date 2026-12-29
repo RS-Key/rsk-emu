@@ -3,6 +3,8 @@
 
 mod autosave;
 mod board;
+mod board_only;
+mod buttons;
 mod catalog;
 mod connection;
 mod dialogs;
@@ -44,8 +46,18 @@ fn wake_after(ctx: &egui::Context, delay: Duration) {
     ctx.request_repaint_after(delay + frame);
 }
 
+const MIN_WINDOW: egui::Vec2 = vec2(940., 660.);
+
 pub fn open(key: Option<NewKey>, path: Option<PathBuf>) -> Result<()> {
     let options = eframe::NativeOptions {
+        // Native Wayland leaves placement and stacking to the compositor.
+        #[cfg(target_os = "linux")]
+        event_loop_builder: Some(Box::new(|builder| {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            if std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty()) {
+                builder.with_x11();
+            }
+        })),
         viewport: egui::ViewportBuilder::default()
             .with_icon(egui::IconData {
                 rgba: include_bytes!("ui/assets/mark.rgba").to_vec(),
@@ -53,7 +65,7 @@ pub fn open(key: Option<NewKey>, path: Option<PathBuf>) -> Result<()> {
                 height: 128,
             })
             .with_inner_size([1440., 900.])
-            .with_min_inner_size([940., 660.]),
+            .with_min_inner_size(MIN_WINDOW),
         ..Default::default()
     };
     eframe::run_native(
@@ -163,6 +175,8 @@ struct Desktop {
     prefs: Preferences,
     motion: motion::Motion,
     theme: theme::Reveal,
+    expanded: Option<board_only::Window>,
+    save_after: Option<Instant>,
     help: shortcuts::Help,
     settings: Option<Preferences>,
     notice: String,
@@ -290,6 +304,10 @@ impl Desktop {
                 d.tab = Tab::Workspace;
             }
             d.update(ctx, active);
+            if d.board.only && (!d.active() || d.tab != Tab::Workspace) {
+                d.contact = None;
+                d.board.lock();
+            }
         }
         if self.sync_running() {
             ctx.request_repaint();
@@ -450,6 +468,9 @@ impl Desktop {
         vertical(ui, r);
     }
     fn show(&mut self, ui: &mut Ui) {
+        if self.board_only(ui) {
+            return;
+        }
         let content = self.shell(ui);
         if matches!(self.page, Page::Key(_)) && self.prefs.view == View::Focus {
             self.focus_keys(ui, content);
@@ -647,6 +668,9 @@ impl Desktop {
 }
 impl eframe::App for Desktop {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        if self.save_after.is_some() {
+            self.save_settings();
+        }
         self.connection.shutdown();
         if let Some(id) = self.selected_id()
             && let Err(e) = library::root().and_then(|root| sidebar::remember(&root, id))
@@ -663,8 +687,6 @@ impl eframe::App for Desktop {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ctx.style().visuals.panel_fill))
             .show(ctx, |ui| self.show(ui));
-        if self.prefs != previous {
-            self.save_settings();
-        }
+        self.persist_settings(ctx, previous);
     }
 }

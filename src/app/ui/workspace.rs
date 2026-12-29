@@ -357,74 +357,8 @@ fn pending(ui: &mut Ui, d: &mut Device, r: Rect) {
     );
 }
 pub(super) fn response(ui: &mut Ui, d: &mut Device, r: Rect, shortcuts: bool) {
-    if !d.board.accepts_input()
-        || d.prompt["request"] != d.status["request"]
-        || !d.status["request"].is_string()
-    {
-        return;
-    }
-    let mut actions = child(ui, ("presence", input_id(d)), r);
-    let can = |op| session::enabled(&d.prompt, op) && d.can(op);
-    let touch = can("touch");
-    let deny = can("deny");
-    let big = r.height() > 40.;
-    let gap = ui.spacing().item_spacing.x;
-    let deny_width = if big { 76. } else { 64. };
-    if touch {
-        let button = d.status["panel"] == false;
-        let name = if button { "Press BOOT" } else { "Confirm" };
-        let a = cell(r, 0., r.width() - if deny { deny_width + gap } else { 0. });
-        let res = click(&mut actions, a, "touch", name);
-        ui.painter().rect_filled(a, 8, tone(ui, PRIMARY));
-        if res.has_focus() || res.hovered() {
-            outline(ui, a, INK);
-        }
-        let padding = if big {
-            16.
-        } else {
-            ui.spacing().button_padding.x
-        };
-        let content = inset(a, padding);
-        let fs = if big { 15. } else { 13. };
-        icon(
-            ui,
-            content.left_center() + vec2(8., 0.),
-            Icon::Pointer,
-            ON_ACTION,
-        );
-        label(ui, rest(content, 16. + gap), name, strong(fs), ON_ACTION);
-        if button && shortcuts && a.width() >= 160. {
-            let kbd = tail(content, 56.)
-                .shrink2(vec2(0., (a.height() - ui.spacing().interact_size.y) / 2.));
-            outline(ui, kbd, ON_ACTION);
-            ui.painter().text(
-                kbd.center(),
-                egui::Align2::CENTER_CENTER,
-                shortcuts::CONFIRM.hint(),
-                mono(),
-                tone(ui, ON_ACTION),
-            );
-        }
-        if res.clicked() {
-            d.send(ui.ctx(), "Responding…", json!({"action":"touch"}));
-        }
-    }
-    if deny {
-        let a = tail(r, deny_width);
-        let res = click(&mut actions, a, "deny", "Deny");
-        if res.hovered() || res.has_focus() {
-            outline(ui, a, BAD);
-        }
-        ui.painter().text(
-            a.center(),
-            egui::Align2::CENTER_CENTER,
-            "Deny",
-            body(),
-            tone(ui, BAD),
-        );
-        if res.clicked() {
-            d.send(ui.ctx(), "Responding…", json!({"action":"deny"}));
-        }
+    if let Some(prompt) = buttons::Row::prompt(d) {
+        prompt.show(ui, d, r, shortcuts);
     }
 }
 fn tabs(ui: &mut Ui, d: &mut Device, r: Rect) {
@@ -495,30 +429,15 @@ pub(super) fn boot_info(s: &Value) -> String {
         "Connect USB to use picotool.".into()
     }
 }
-pub(super) fn gestures(ui: &mut Ui, d: &mut Device, r: Rect) {
+pub(super) fn gestures(ui: &mut Ui, d: &mut Device, r: Rect, hold_ms: u16) {
     header(ui, row(r, 0., 40.), "Physical button");
     let a = inset(r, 16.);
     if !d.active() {
         label(ui, row(a, 50., 30.), "Button unavailable", body(), SUB);
     } else if session::enabled(&d.status, "button") {
         label(ui, row(a, 50., 30.), "Button gestures", body(), SUB);
-        for (i, (name, gesture)) in [("Click", "click"), ("Hold", "hold")]
-            .into_iter()
-            .enumerate()
-        {
-            let b = cell(row(a, 86., 32.), i as f32 * 104., 96.);
-            let mut action = child(ui, gesture, b);
-            if !d.can("button") || d.status["waiting"] == true {
-                action.disable();
-            }
-            if button(&mut action, b, name, Icon::None).clicked() {
-                d.send(
-                    ui.ctx(),
-                    "Sending gesture…",
-                    json!({"action":"button","gesture":gesture}),
-                );
-            }
-        }
+        let controls = cell(row(a, 86., 36.), 0., a.width().min(263.));
+        buttons::Row::Gestures(hold_ms).show(ui, d, controls, false);
     } else {
         let auto = d.status["build"]["presence"] == "auto";
         label(
@@ -548,7 +467,7 @@ fn workspace(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, keys: boo
     let left = cell(r, 0., width);
     let right = rest(r, width);
     if d.status["bootloader"] != true && d.status["panel"].is_null() {
-        gestures(ui, d, row(left, 0., 180.));
+        gestures(ui, d, row(left, 0., 180.), prefs.hold_ms);
         metadata::summary(ui, d, below(left, 180.));
     } else {
         board::show(ui, d, left, prefs, keys);

@@ -29,6 +29,7 @@ pub(super) struct Preferences {
     pub pico: bool,
     pub keep: bool,
     pub picoem: bool,
+    pub board_only: board_only::Placement,
 }
 
 impl Default for Preferences {
@@ -47,6 +48,7 @@ impl Default for Preferences {
             pico: false,
             keep: false,
             picoem: false,
+            board_only: Default::default(),
         }
     }
 }
@@ -132,7 +134,26 @@ fn choice<T: Copy + PartialEq>(ui: &mut Ui, name: &str, current: &mut T, choices
     line(ui, r);
 }
 impl Desktop {
+    pub(super) fn persist_settings(&mut self, ctx: &egui::Context, previous: Preferences) {
+        let changed = self.prefs != previous;
+        if self.expanded.is_some() {
+            if changed {
+                self.save_after = Some(Instant::now() + Duration::from_millis(350));
+            }
+            if let Some(deadline) = self.save_after
+                && let Some(delay) = deadline.checked_duration_since(Instant::now())
+            {
+                wake_after(ctx, delay);
+                return;
+            }
+        }
+        if changed || self.save_after.is_some() {
+            self.save_settings();
+        }
+    }
+
     pub(super) fn save_settings(&mut self) {
+        self.save_after = None;
         if let Err(e) = library::root().and_then(|root| self.prefs.save(&root)) {
             self.notice = format!("Could not save desktop settings: {e}");
         }

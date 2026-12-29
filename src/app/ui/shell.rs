@@ -71,6 +71,61 @@ fn action(ui: &mut Ui, r: Rect, name: &str, glyph: Icon, active: bool) -> bool {
     res.clicked()
 }
 
+pub(super) fn brand(ui: &Ui, r: Rect, logo: &mut Option<egui::TextureHandle>, compact: bool) {
+    fill(ui, r, BG);
+    line(ui, r);
+    let y = r.center().y;
+    let logo = logo.get_or_insert_with(|| {
+        ui.ctx().load_texture(
+            "RS-Key",
+            egui::ColorImage::from_rgba_unmultiplied(
+                [128, 128],
+                include_bytes!("assets/mark.rgba"),
+            ),
+            egui::TextureOptions::LINEAR,
+        )
+    });
+    let (x, size) = if compact { (28., 40.) } else { (44., 42.) };
+    ui.painter().image(
+        logo.id(),
+        Rect::from_center_size(egui::pos2(r.left() + x, y), vec2(size, size)),
+        Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)),
+        Color32::WHITE,
+    );
+    if compact && r.width() < 300. {
+        label(
+            ui,
+            cell(row(r, 4., 24.), 52., 84.),
+            "RS-Key",
+            strong(20.),
+            INK,
+        );
+        label(
+            ui,
+            cell(row(r, 32., 18.), 52., 84.),
+            "Emulator",
+            small(),
+            SUB,
+        );
+        return;
+    }
+    let name = if compact { 52. } else { 67. };
+    label(ui, cell(r, name, 88.), "RS-Key", strong(22.), INK);
+    if compact || r.width() > 1090. {
+        label(
+            ui,
+            cell(r, name + 89., 120.),
+            "/   Emulator",
+            if compact {
+                body()
+            } else {
+                egui::FontId::proportional(16.)
+            },
+            SUB,
+        );
+    }
+}
+
 impl Desktop {
     pub(super) fn switch_view(&mut self, view: View) {
         let Some(path) = self.running().map(|d| d.path.clone()) else {
@@ -104,35 +159,7 @@ impl Desktop {
     }
 
     fn header(&mut self, ui: &mut Ui, r: Rect) {
-        fill(ui, r, BG);
-        line(ui, r);
-        let y = r.center().y;
-        let logo = self.logo.get_or_insert_with(|| {
-            ui.ctx().load_texture(
-                "RS-Key",
-                egui::ColorImage::from_rgba_unmultiplied(
-                    [128, 128],
-                    include_bytes!("assets/mark.rgba"),
-                ),
-                egui::TextureOptions::LINEAR,
-            )
-        });
-        ui.painter().image(
-            logo.id(),
-            Rect::from_center_size(egui::pos2(r.left() + 44., y), vec2(42., 42.)),
-            Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)),
-            Color32::WHITE,
-        );
-        label(ui, cell(r, 67., 88.), "RS-Key", strong(22.), INK);
-        if r.width() > 1090. {
-            label(
-                ui,
-                cell(r, 156., 120.),
-                "/   Emulator",
-                egui::FontId::proportional(16.),
-                SUB,
-            );
-        }
+        brand(ui, r, &mut self.logo, false);
         let shortcuts = self.app_shortcuts(ui);
         let ctx = ui.ctx().clone();
         let keys = |binding: shortcuts::Binding| shortcuts && binding.tapped(&ctx);

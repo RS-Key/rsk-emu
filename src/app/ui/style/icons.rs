@@ -18,6 +18,7 @@ pub(in super::super) enum Icon {
     Down,
     Minus,
     Expand,
+    Pin,
     Keyboard,
     Gear,
     Arrow,
@@ -160,6 +161,20 @@ pub(in super::super) fn icon(ui: &Ui, at: Pos2, i: Icon, c: Color32) {
         }
         Icon::Down => path(&[(-5., -2.), (0., 3.), (5., -2.)]),
         Icon::Minus => path(&[(-5., 0.), (5., 0.)]),
+        Icon::Pin => {
+            path(&[
+                (1., -7.),
+                (7., -1.),
+                (5., -1.),
+                (1., 3.),
+                (1., 6.),
+                (-6., -1.),
+                (-3., -1.),
+                (1., -5.),
+                (1., -7.),
+            ]);
+            path(&[(-2.5, 2.5), (-7., 7.)]);
+        }
         Icon::Expand => {
             for x in [-1., 1.] {
                 for y in [-1., 1.] {

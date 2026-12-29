@@ -411,3 +411,238 @@ fn plated_holes_do_not_alternate_between_substrate_and_gold() {
         }
     }
 }
+
+#[test]
+fn board_only_fits_each_model_keeps_input_and_restores_the_window() {
+    use egui::{ViewportCommand, ViewportId, WindowLevel};
+    let size = vec2(1120., 760.);
+    let origin = egui::pos2(138., 92.);
+    use egui::Event::PointerMoved;
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    let click = |pos| vec![PointerMoved(pos), button(pos, true), button(pos, false)];
+    for kind in [Kind::One, Kind::Pico, Kind::Display] {
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let mut desk = Desktop::default();
+        let path = PathBuf::from("test.sock");
+        desk.select(path.clone());
+        desk.prefs.flat = true;
+        desk.prefs.zoom = 150;
+        let d = desk.devices.get_mut(&path).unwrap();
+        d.status = json!({
+            "session":"a", "process":true, "panel":kind == Kind::Display,
+            "attachment":1, "request":"q", "waiting":true, "actions":["touch","press"]
+        });
+        d.prompt = json!({"request":"q","kind":"presence","actions":["touch"]});
+        d.board.pico = Some(kind == Kind::Pico);
+        if kind == Kind::Display {
+            let frame = egui::ColorImage::filled([240, 320], Color32::WHITE);
+            d.screen = Some(ctx.load_texture("panel", frame, Default::default()));
+        }
+        let draw = |desk: &mut Desktop, size, events| {
+            let mut raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                focused: true,
+                events,
+                ..Default::default()
+            };
+            raw.viewports.get_mut(&ViewportId::ROOT).unwrap().outer_rect =
+                Some(Rect::from_min_size(origin, size));
+            ctx.run(raw, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| desk.show(ui));
+            })
+        };
+        let full = draw(&mut desk, size, vec![]);
+        let enter = full
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Board only" => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap();
+        draw(&mut desk, size, click(enter));
+        let out = draw(&mut desk, size, vec![]);
+        let commands = &out.viewport_output[&ViewportId::ROOT].commands;
+        let compact = commands
+            .iter()
+            .find_map(|c| match c {
+                ViewportCommand::InnerSize(s) => Some(*s),
+                _ => None,
+            })
+            .unwrap();
+        assert!(compact.x < MIN_WINDOW.x && compact.y < MIN_WINDOW.y);
+        let minimum = commands
+            .iter()
+            .find_map(|c| match c {
+                ViewportCommand::MinInnerSize(s) => Some(*s),
+                _ => None,
+            })
+            .unwrap();
+        assert!(minimum.x <= compact.x && minimum.y <= compact.y);
+        for (width, light) in [(compact.x, false), (minimum.x, true)] {
+            desk.prefs.light = light;
+            desk.prefs.apply(&ctx);
+            let out = draw(&mut desk, vec2(width, compact.y), vec![]);
+            let name = |word: &str| {
+                out.shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t)
+                            if t.galley.text().ends_with(word) && !t.galley.elided =>
+                        {
+                            Some(Rect::from_min_size(t.pos, t.galley.size()))
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing {word} in Board only at width {width}"))
+            };
+            let brand = name("RS-Key");
+            let title = name("Emulator");
+            let text = brand.union(title);
+            assert!(
+                text.right() <= width - 80. && text.bottom() <= board_only::TOOLBAR,
+                "header {text:?} at width {width}"
+            );
+            assert!(!brand.intersects(title), "{brand:?} meets {title:?}");
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Mesh(m)
+                if m.texture_id == desk.logo.as_ref().unwrap().id()))
+            );
+        }
+        draw(&mut desk, compact, vec![]);
+        let pin = egui::pos2(compact.x - 60., 28.);
+        for level in [
+            WindowLevel::AlwaysOnTop,
+            WindowLevel::Normal,
+            WindowLevel::AlwaysOnTop,
+        ] {
+            let frame = draw(&mut desk, compact, click(pin));
+            let commands = &frame.viewport_output[&ViewportId::ROOT].commands;
+            assert!(
+                commands.contains(&ViewportCommand::WindowLevel(level)),
+                "expected window level {level:?} after clicking the pin"
+            );
+            assert!(desk.expanded.is_some() && !desk.devices[&path].busy());
+        }
+        let mut area = below(
+            Rect::from_min_size(Pos2::ZERO, compact),
+            board_only::TOOLBAR,
+        );
+        if kind != Kind::Display {
+            area.max.y -= board_only::PROMPT_HEIGHT;
+        }
+        let tex = Model::get(kind).texture(&ctx, false);
+        let object = Rect::from_center_size(area.center(), fit(area, tex.board.size_vec2()));
+        let start = area.left_center() + vec2(3., 0.);
+        let end = start + DRAG;
+        draw(
+            &mut desk,
+            compact,
+            vec![PointerMoved(start), button(start, true)],
+        );
+        draw(&mut desk, compact, vec![PointerMoved(end)]);
+        draw(&mut desk, compact, vec![button(end, false)]);
+        let board = &desk.devices[&path].board;
+        assert!(board.only && board.accepts_input());
+        assert_eq!(board.angles, Vec2::ZERO);
+        let target = if kind == Kind::Display {
+            let glass = panel_rect(object);
+            assert_eq!(desk.devices[&path].board.panel, Some(glass));
+            glass.center()
+        } else {
+            button_points(object, kind == Kind::Pico).0
+        };
+        assert!(!desk.devices[&path].busy());
+        draw(&mut desk, compact, click(target));
+        assert!(desk.devices[&path].busy(), "no input at {target:?}");
+        let back = draw(&mut desk, compact, click(egui::pos2(compact.x - 21., 19.)));
+        let commands = &back.viewport_output[&ViewportId::ROOT].commands;
+        assert!(commands.contains(&ViewportCommand::WindowLevel(WindowLevel::Normal)));
+        assert!(commands.contains(&ViewportCommand::InnerSize(size)));
+        assert!(commands.contains(&ViewportCommand::OuterPosition(origin)));
+        assert!(commands.contains(&ViewportCommand::MinInnerSize(MIN_WINDOW)));
+        assert!(desk.prefs.flat && desk.prefs.zoom == 150);
+    }
+}
+
+#[test]
+fn idle_gestures_and_pending_requests_share_the_board_action_row() {
+    for view in [View::Focus, View::Workbench] {
+        for light in [false, true] {
+            let ctx = egui::Context::default();
+            configure(&ctx);
+            let prefs = Preferences {
+                view,
+                light,
+                ..Default::default()
+            };
+            prefs.apply(&ctx);
+            let mut d = Device::new("gestures.sock".into());
+            d.status = json!({"process":true,"panel":false,"usb":true,"actions":["button","touch","deny"]});
+            let mut render = |waiting: bool| {
+                d.status["waiting"] = json!(waiting);
+                d.status["request"] = if waiting {
+                    json!("pending")
+                } else {
+                    Value::Null
+                };
+                d.prompt = json!({"request":"pending","actions":["touch","deny"]});
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(320., 560.))),
+                    ..Default::default()
+                };
+                let mut color = Color32::TRANSPARENT;
+                let frame = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            color = tone(ui, PRIMARY);
+                            show(ui, &mut d, ui.max_rect(), prefs, true);
+                        });
+                });
+                let text = |name| {
+                    frame.shapes.iter().find_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == name => {
+                            assert!(!t.galley.elided);
+                            Some(Rect::from_min_size(t.pos, t.galley.size()))
+                        }
+                        _ => None,
+                    })
+                };
+                let (primary, secondary) = if waiting {
+                    ("Press BOOT", "Deny")
+                } else {
+                    ("Click BOOT", "Hold")
+                };
+                let main = text(primary).unwrap();
+                let other = text(secondary).unwrap();
+                assert_eq!(text("Space").is_some(), waiting);
+                let bg = frame
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Rect(a) if a.fill == color && a.rect.contains_rect(main) => {
+                            Some(a.rect)
+                        }
+                        _ => None,
+                    })
+                    .expect("missing primary BOOT background");
+                assert!(bg.right() < other.left());
+                (bg, other.center())
+            };
+            assert_eq!(render(false), render(true));
+        }
+    }
+}

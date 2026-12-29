@@ -77,7 +77,8 @@ impl Default for Draft {
     }
 }
 impl From<NewKey> for Draft {
-    fn from(k: NewKey) -> Self {
+    fn from(mut k: NewKey) -> Self {
+        k.free_button = true;
         Self {
             created: None,
             pico: None,
@@ -512,6 +513,7 @@ impl Draft {
                         self.submit(
                             "Checking prerequisites…",
                             Job::spawn(ui.ctx(), move || {
+                                profile::apply_desktop_input(&mut k)?;
                                 Ok(Completion::Checked(
                                     profile::doctor::check(&k, src.as_deref(), true).0,
                                 ))
@@ -522,6 +524,7 @@ impl Draft {
                         self.submit(
                             "Building from source…",
                             Job::spawn(ui.ctx(), move || {
+                                profile::apply_desktop_input(&mut k)?;
                                 Ok(Completion::Built(
                                     profile::build(&k, src.as_deref(), &Default::default())?.0,
                                 ))
@@ -807,6 +810,7 @@ fn finish(
     launch: bool,
     building: impl Fn(bool),
 ) -> Result<Completion> {
+    profile::apply_desktop_input(&mut key)?;
     let prepared = profile::prepare_desktop(&mut key, &|| building(true));
     building(false);
     prepared?;

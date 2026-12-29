@@ -555,19 +555,20 @@ fn diagnostics_offer_local_checks_only_on_the_host_tab() {
     }
 }
 
+fn press(key: Key) -> Vec<egui::Event> {
+    [true, false]
+        .map(|pressed| egui::Event::Key {
+            key,
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+            physical_key: None,
+        })
+        .to_vec()
+}
+
 #[test]
 fn empty_desktop_opens_workbench_and_timeline_with_shortcuts() {
-    let press = |key| {
-        [true, false]
-            .map(|pressed| egui::Event::Key {
-                key,
-                pressed,
-                repeat: false,
-                modifiers: Default::default(),
-                physical_key: None,
-            })
-            .to_vec()
-    };
     for light in [false, true] {
         let ctx = egui::Context::default();
         configure(&ctx);
@@ -608,4 +609,81 @@ fn recording_dialog_survives_refresh_without_a_key() {
         "refresh dismissed the recording picker"
     );
     assert!(desk.devices.is_empty());
+}
+
+#[test]
+fn board_only_hides_the_desktop_and_returns_to_the_same_live_key() {
+    for view in [View::Focus, View::Workbench] {
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let mut desk = waiting();
+        desk.switch_view(view);
+        let path = desk.last.clone().unwrap();
+        let d = desk.devices.get_mut(&path).unwrap();
+        d.board.rotate();
+        d.board.angles = vec2(0.7, 0.3);
+        let before = focus_frame(&mut desk, &ctx, vec![]);
+        assert!(
+            before.iter().any(|s| s == "Board only"),
+            "missing Board only button in {view:?}"
+        );
+        focus_frame(&mut desk, &ctx, press(Key::B));
+        for key in [Key::R, Key::Num3, Key::N] {
+            let frame = focus_frame(&mut desk, &ctx, press(key));
+            assert!(
+                !frame.iter().any(|s| matches!(
+                    s.as_str(),
+                    "Focus"
+                        | "Workbench"
+                        | "Timeline"
+                        | "Key settings"
+                        | "Click BOOT"
+                        | "Hold"
+                        | "Lock"
+                        | "Rotate"
+                        | "Shortcuts"
+                        | "Board only"
+                        | "Virtual keys"
+                )),
+                "desktop controls leaked into Board only"
+            );
+            assert!(
+                frame.iter().any(|s| s == "Press BOOT"),
+                "missing prompt in Board only"
+            );
+            assert!(frame.iter().any(|s| s == "Deny"));
+            let d = &desk.devices[&path];
+            assert!(d.board.accepts_input() && d.can("touch"));
+            assert_eq!(d.board.angles, egui::Vec2::ZERO);
+            assert!(desk.current(&path));
+        }
+        focus_frame(&mut desk, &ctx, press(Key::Escape));
+        let after = focus_frame(&mut desk, &ctx, vec![]);
+        assert!(after.iter().any(|s| s == "Board only"));
+        assert!(desk.current(&path));
+        assert_eq!(desk.prefs.view, view);
+        assert!(desk.devices.values().all(|d| !d.busy()));
+    }
+}
+
+#[test]
+fn board_only_ends_when_the_selected_key_stops() {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut desk = waiting();
+    desk.switch_view(View::Focus);
+    let path = desk.last.clone().unwrap();
+    focus_frame(&mut desk, &ctx, press(Key::B));
+    focus_frame(&mut desk, &ctx, vec![]);
+    assert!(desk.expanded.is_some());
+    desk.devices.get_mut(&path).unwrap().status["process"] = json!(false);
+    assert!(desk.sync_running());
+    focus_frame(&mut desk, &ctx, vec![]);
+    assert!(desk.expanded.is_none());
+    assert!(!desk.current(&path));
+    let frame = focus_frame(&mut desk, &ctx, vec![]);
+    assert!(frame.iter().any(|s| s == "Board only"));
+    let next = desk.running().unwrap();
+    assert!(next.prompt.is_null() && !next.can("touch"));
+    assert!(desk.devices.values().all(|d| d.activity.is_none()));
 }

@@ -3,6 +3,13 @@
 
 use super::*;
 use library::{Catalog, Kind, commands};
+
+fn start_from_library(mut key: NewKey) -> Result<Value> {
+    key.free_button = true;
+    profile::apply_desktop_input(&mut key)?;
+    connection::start_key(key)
+}
+
 #[derive(Default)]
 pub(super) struct Browser {
     pub(super) profiles: Option<profiles::Picker>,
@@ -246,7 +253,7 @@ impl Browser {
                         if kind != Kind::Device {
                             key.target.name = Some(format!("trial-{}", &id[..8]));
                         }
-                        job = Some(Box::new(move || connection::start_key(key)));
+                        job = Some(Box::new(move || start_from_library(key)));
                     }
                 }
             });
@@ -276,8 +283,7 @@ impl Browser {
                             let mut key = defaults();
                             key.device =
                                 Some(saved["id"].as_str().context("missing device ID")?.into());
-                            connection::start_key(key)
-                                .context("Saved in Library. Retry Start there")
+                            start_from_library(key).context("Saved in Library. Retry Start there")
                         }));
                     } else if kind == Kind::Device
                         && ui

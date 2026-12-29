@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+- The desktop enables BOOT gestures by default on button keys with
+  manual confirmation. **Click BOOT** and **Hold** use the same layout
+  as **Press BOOT** and **Deny**. The CLI still requires `--free-button`.
+- In **Board only**, answer requests with the buttons below the board
+  or click BOOT on the model. Display keys keep touchscreen input.
+- **Board only** remembers your window size, position and pin setting
+  across restarts on macOS, Windows and Linux with X11 or XWayland.
+  Click the pin to keep the board on top. The full window stays
+  unpinned. On Wayland without XWayland, only the size is restored.
+- Choose **Board only** or press **B** in Focus or Workbench to shrink
+  the window around a running key. The board stays upright and accepts
+  touchscreen or BOOT input. Click the expand icon in the **RS-Key
+  Emulator** header or press **Escape** to restore the previous view,
+  window size and position.
 - Open **Workbench** or **Timeline** without a virtual key. Drop a
   session folder, `report.json` or `trace.zip` on the empty Timeline
   to play back events without starting a key or connecting USB.

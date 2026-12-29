@@ -122,6 +122,10 @@ rsk-secret = { workspace = true }
 signal-hook = "0.3"
 rustix = { version = "1", features = ["process"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Select eframe's X11 backend for window positioning and pinning on XWayland.
+winit = { version = "0.30.13", default-features = false, features = ["x11"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Decode the IORegistry tree without parsing display text.
 plist = "1"

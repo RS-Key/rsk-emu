@@ -467,6 +467,47 @@ enum BuildMode<'a> {
     Compile(&'a source::Sources),
 }
 
+fn stored_build(args: &NewKey) -> Result<Option<Value>> {
+    let Some(src) = args.restore.as_ref().or(args.store.as_ref()) else {
+        return Ok(None);
+    };
+    if !src.join(".rs-key-lab").is_file() {
+        return Ok(None);
+    }
+    [".build.json", "manifest.json"]
+        .map(|file| src.join(file))
+        .into_iter()
+        .find(|path| path.is_file())
+        .map(|path| store::read(&path))
+        .transpose()
+}
+
+// A profile, saved state or exact build can select a touchscreen without a preview.
+pub(super) fn apply_desktop_input(args: &mut NewKey) -> Result<()> {
+    if !args.free_button {
+        return Ok(());
+    }
+    args.free_button = if args.auto || args.board.as_deref() == Some("display") {
+        false
+    } else if let Some(id) = args.device.as_deref().or(args.snapshot.as_deref()) {
+        let kind = if args.device.is_some() {
+            library::Kind::Device
+        } else {
+            library::Kind::Snapshot
+        };
+        library::Catalog::open()?.find(kind, id)?.info["board"] == "default"
+    } else if let Some(info) = stored_build(args)? {
+        info["board"] == "default"
+    } else if let Some(board) = load(args)?.build.board {
+        board == "default"
+    } else if let Some(id) = &args.build_id {
+        cache::by_id(args, id)?.manifest["plan"]["board"] == "default"
+    } else {
+        true
+    };
+    Ok(())
+}
+
 // Resolve before creating a library entry or starting the owner's boot timer.
 pub(super) fn prepare_desktop(args: &mut NewKey, building: &dyn Fn()) -> Result<()> {
     if args.device.is_some()
@@ -499,42 +540,33 @@ fn resolve_build(args: &NewKey, mode: BuildMode<'_>) -> Result<Build> {
     let mut saved_revision = None;
     let mut saved_build = None;
     let settings = settings(&mut p, args.secrets.as_deref(), validate_only)?;
-    if let Some(src) = args.restore.as_ref().or(args.store.as_ref())
-        && src.join(".rs-key-lab").is_file()
-    {
-        let meta = [".build.json", "manifest.json"]
-            .map(|f| src.join(f))
-            .into_iter()
-            .find(|f| f.is_file());
-        if let Some(path) = meta {
-            let info = store::read(&path)?;
+    if let Some(info) = stored_build(args)? {
+        ensure!(
+            args.profile.is_none(),
+            "cannot apply a profile over a store"
+        );
+        saved_build = Some(info.clone());
+        saved_revision = info["revision"].as_str().map(str::to_owned);
+        if let Some(id) = info["build_id"].as_str() {
             ensure!(
-                args.profile.is_none(),
-                "cannot apply a profile over a store"
+                exact.as_deref().is_none_or(|s| s == id),
+                "stored build_id differs"
             );
-            saved_build = Some(info.clone());
-            saved_revision = info["revision"].as_str().map(str::to_owned);
-            if let Some(id) = info["build_id"].as_str() {
-                ensure!(
-                    exact.as_deref().is_none_or(|s| s == id),
-                    "stored build_id differs"
-                );
-                exact = Some(id.to_owned());
-            }
-            if let Some(r) = info["requested_revision"].as_str() {
-                ensure!(
-                    p.build.revision.as_deref().is_none_or(|s| s == r),
-                    "stored revision differs"
-                );
-                p.build.revision = Some(r.to_owned());
-            }
-            p.build.board = info["board"].as_str().map(str::to_owned);
-            p.build.features = Some(serde_json::from_value(info["features"].clone())?);
-            if let Some(usb) = info.get("usb") {
-                p.usb = serde_json::from_value(usb.clone())?;
-            }
-            p.identity.chip_id = info["identity"].as_str().map(str::to_owned);
+            exact = Some(id.to_owned());
         }
+        if let Some(r) = info["requested_revision"].as_str() {
+            ensure!(
+                p.build.revision.as_deref().is_none_or(|s| s == r),
+                "stored revision differs"
+            );
+            p.build.revision = Some(r.to_owned());
+        }
+        p.build.board = info["board"].as_str().map(str::to_owned);
+        p.build.features = Some(serde_json::from_value(info["features"].clone())?);
+        if let Some(usb) = info.get("usb") {
+            p.usb = serde_json::from_value(usb.clone())?;
+        }
+        p.identity.chip_id = info["identity"].as_str().map(str::to_owned);
     }
     let mut cached = exact
         .as_deref()

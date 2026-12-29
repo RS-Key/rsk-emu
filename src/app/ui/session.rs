@@ -315,6 +315,13 @@ impl Device {
     pub fn busy(&self) -> bool {
         self.refreshing || self.command.is_some() || self.status["series"].is_object()
     }
+    pub fn can_answer(&self, action: &str) -> bool {
+        self.state() == State::Waiting
+            && self.status["request"].is_string()
+            && self.status["request"] == self.prompt["request"]
+            && enabled(&self.prompt, action)
+            && self.can(action)
+    }
     pub fn can(&self, name: &str) -> bool {
         self.active()
             && !self.busy()

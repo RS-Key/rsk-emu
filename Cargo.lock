@@ -3314,6 +3314,7 @@ dependencies = [
  "tempfile",
  "toml",
  "widestring",
+ "winit",
  "zip",
 ]
 

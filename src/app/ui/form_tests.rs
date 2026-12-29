@@ -7,7 +7,10 @@ use super::*;
 fn validate_name_paths_and_presence_before_launch() {
     let mut draft = Draft::default();
     let default = draft.plan().unwrap();
-    assert!(!default.auto && !default.free_button && !default.export_only);
+    assert!(!default.auto && default.free_button && !default.export_only);
+    assert!(!defaults().free_button, "CLI start must still opt in");
+    draft.key.free_button = false;
+    assert!(!draft.plan().unwrap().free_button);
     assert_eq!(default.target.name.as_deref(), Some("default"));
     draft.name = "../invalid".into();
     assert!(draft.plan().is_err());
@@ -48,6 +51,10 @@ fn preview_selection_keeps_the_board_and_the_desktop_defaults() {
         assert!(draft.persistent && draft.key.backend == Backend::Picoem);
         assert_eq!(draft.pico, Some(kind == board::Kind::Pico));
         assert_eq!(draft.display(), kind == board::Kind::Display);
+        assert_eq!(
+            draft.plan().unwrap().free_button,
+            kind != board::Kind::Display
+        );
     }
 }
 
@@ -213,4 +220,27 @@ fn missing_usb_client_does_not_override_explicit_transports() {
     key.usbredir = None;
     key.sudo_usbip = true;
     assert!(!connection::requires_export(&key, &absent));
+}
+
+#[test]
+fn desktop_resolves_gestures_for_profiles_and_snapshots_without_a_preview() -> Result<()> {
+    for (profile, button) in [("builtin/touchscreen", false), ("builtin/fido-only", true)] {
+        let draft = Draft::from_profile(profile, "test");
+        let mut key = draft.plan()?;
+        profile::apply_desktop_input(&mut key)?;
+        assert_eq!(key.free_button, button);
+    }
+    let dir = store::temporary().tempdir()?;
+    std::fs::write(dir.path().join(".rs-key-lab"), b"")?;
+    for (board, button) in [(profile::DISPLAY, false), ("default", true)] {
+        std::fs::write(
+            dir.path().join("manifest.json"),
+            json!({"board":board}).to_string(),
+        )?;
+        let mut key = Draft::default().plan()?;
+        key.restore = Some(dir.path().to_owned());
+        profile::apply_desktop_input(&mut key)?;
+        assert_eq!(key.free_button, button);
+    }
+    Ok(())
 }
