@@ -9,6 +9,9 @@
 
 ### Emulator
 
+- Open a recording offline to find the first failure, search for a
+  request and compare the states before and after each event.
+  Missing rows and incomplete recordings are marked separately.
 - Reopen a saved Picoem key or snapshot created with an external
   firmware image by passing the same ELF to `start --image`.
 - Native and Picoem support Async APDU v1 and CTAP polling over CCID.

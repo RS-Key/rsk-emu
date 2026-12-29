@@ -73,8 +73,7 @@ impl Recording {
             data.len() <= MAX_BYTES as usize,
             "device recording too large"
         );
-        let html =
-            include_str!("report.html").replace("REPORT_JSON", &data.replace('<', "\\u003c"));
+        let html = viewer::render(&data);
         let mut archive = ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let manifest = serde_json::to_string(&json!({"format":"rsk-emu","version":2,
             "files":{"report.json":"device configuration, summary and events","index.html":"offline viewer"},
@@ -492,6 +491,7 @@ pub fn compare(original: &Path, repeat: &Path) -> Result<Value> {
 }
 
 mod guide;
+mod viewer;
 pub use guide::follow;
 
 pub fn reproduce(path: &Path, mut key: NewKey, check_only: bool) -> Result<Value> {

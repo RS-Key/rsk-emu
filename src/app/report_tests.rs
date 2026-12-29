@@ -4,6 +4,36 @@
 use super::*;
 
 #[test]
+fn offline_report_preserves_the_record_as_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = "</script><img src=x onerror=alert(1)> & REPORT_JSON";
+    let build = json!({"backend":"native","board":marker,"version":"test"});
+    let mut record = Recording::new(tmp.path(), "sample", &build, "usbip").unwrap();
+    let root = record.directory.clone();
+    record.add(&json!({"event":"cycle-failed","iteration":2,"operation":marker}));
+    record.finish(false).unwrap();
+    let text = fs::read_to_string(root.join("index.html")).unwrap();
+    let (_, payload) = text
+        .split_once(r#"<script type="application/json" id="data">"#)
+        .unwrap();
+    let (payload, _) = payload.split_once("</script>").unwrap();
+    assert!(!payload.contains('<'));
+    assert_eq!(
+        serde_json::from_str::<Value>(payload).unwrap(),
+        load(&root).unwrap()
+    );
+    assert!(!text.contains("<img src=x"));
+    assert!(text.contains("default-src 'none'"));
+    assert!(text.contains("script-src 'sha256-"));
+    assert!(text.contains("font-src data:"));
+    assert!(text.contains("SIL OPEN FONT LICENSE"));
+    assert!(text.contains("data:font/ttf;base64,"));
+    assert!(!text.contains("'unsafe-inline'"));
+    assert!(!text.contains("innerHTML"));
+    assert_eq!(load(&root).unwrap(), load(&root.join("trace.zip")).unwrap());
+}
+
+#[test]
 fn recorded_panel_theme_round_trips_without_custom_colors() {
     use rsk_ui::theme::Theme;
     for theme in Theme::choices() {
