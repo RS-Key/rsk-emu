@@ -69,7 +69,14 @@ impl Action {
         }
     }
 
-    fn execute(self, kind: Kind, id: String, name: String, file: String) -> Result<Value> {
+    fn execute(
+        self,
+        kind: Kind,
+        id: String,
+        name: String,
+        file: String,
+        building: impl Fn(bool),
+    ) -> Result<Value> {
         match self {
             Import if kind == Kind::Profile => library::Operation::Profile {
                 command: commands::Profiles::Import {
@@ -93,6 +100,7 @@ impl Action {
                 start_from_library(
                     Kind::Device,
                     saved["id"].as_str().context("missing device ID")?,
+                    building,
                 )
                 .context("Saved in Library. Retry Start there")
             }
@@ -100,12 +108,12 @@ impl Action {
             Restore => Catalog::open()?.restore(&name, &id),
             Export => library::archive::export(kind, &id, Path::new(&file)),
             Delete => Catalog::open()?.remove_entry(kind, &id),
-            Start => start_from_library(kind, &id),
+            Start => start_from_library(kind, &id, building),
         }
     }
 }
 
-fn start_from_library(kind: Kind, id: &str) -> Result<Value> {
+fn start_from_library(kind: Kind, id: &str, building: impl Fn(bool)) -> Result<Value> {
     let mut key = defaults();
     match kind {
         Kind::Device => key.device = Some(id.into()),
@@ -119,7 +127,7 @@ fn start_from_library(kind: Kind, id: &str) -> Result<Value> {
         ));
     }
     key.free_button = true;
-    profile::apply_desktop_input(&mut key)?;
+    connection::prepare_key(&mut key, building)?;
     connection::start_key(key)
 }
 
@@ -160,10 +168,16 @@ impl Browser {
                     .as_ref()
                     .map(|f| (f.text.clone(), f.file.clone()))
                     .unwrap_or_default();
-                self.notice = Some(("Working…".into(), SUB));
+                let status = if matches!(action, Start | Create) {
+                    "Starting key…"
+                } else {
+                    "Working…"
+                };
+                self.notice = Some((status.into(), INK));
+                let building = self.building.reporter(ctx);
                 self.scan = None;
                 self.job = Some(Job::spawn(ctx, move || {
-                    Ok((action, action.execute(kind, id, name, file)?))
+                    Ok((action, action.execute(kind, id, name, file, building)?))
                 }));
             }
         }

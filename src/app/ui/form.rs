@@ -5,10 +5,6 @@ mod device;
 
 use super::*;
 use dialogs::Kind;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum File {
@@ -75,7 +71,7 @@ pub(super) struct Draft {
     editor: Option<editor::Editor>,
     error: String,
     activity: &'static str,
-    building: Arc<AtomicBool>,
+    building: connection::BuildProgress,
     task: Option<Job<Completion>>,
 }
 impl Default for Draft {
@@ -115,7 +111,7 @@ impl From<NewKey> for Draft {
             editor: None,
             error: String::new(),
             activity: "",
-            building: Arc::default(),
+            building: Default::default(),
             task: None,
         }
     }
@@ -759,29 +755,19 @@ impl Draft {
         if (create || launch)
             && let Ok(k) = plan
         {
-            let building = self.building.clone();
-            let ctx = ui.ctx().clone();
+            let building = self.building.reporter(ui.ctx());
             self.submit(
                 if create {
                     "Creating key…"
                 } else {
                     "Starting key…"
                 },
-                Job::spawn(ui.ctx(), move || {
-                    finish(k, save, launch, |active| {
-                        building.store(active, Ordering::Relaxed);
-                        ctx.request_repaint();
-                    })
-                }),
+                Job::spawn(ui.ctx(), move || finish(k, save, launch, building)),
             );
         }
         let summary = cell(bar, 0., bar.width() - width - 12.);
         if self.task.is_some() {
-            let status = if self.building.load(Ordering::Relaxed) {
-                "Building from bundled sources… This may take a few minutes."
-            } else {
-                self.activity
-            };
+            let status = self.building.message().unwrap_or(self.activity);
             label(ui, summary, status, body(), SUB);
         } else if !error.is_empty() {
             icon(ui, summary.left_center() + vec2(8., 0.), Icon::Alert, AMBER);
@@ -834,10 +820,7 @@ fn finish(
     launch: bool,
     building: impl Fn(bool),
 ) -> Result<Completion> {
-    profile::apply_desktop_input(&mut key)?;
-    let prepared = profile::prepare_desktop(&mut key, &|| building(true));
-    building(false);
-    prepared?;
+    connection::prepare_key(&mut key, building)?;
     if save {
         let name = key.target.name.take().context("missing device name")?;
         let saved = library::create(&name, key.clone())?;

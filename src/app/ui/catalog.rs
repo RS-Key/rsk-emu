@@ -27,6 +27,7 @@ pub(super) struct Browser {
     loading: Option<Job<editor::Setup>>,
     form: Option<Form>,
     notice: Option<(String, egui::Color32)>,
+    building: connection::BuildProgress,
     job: Option<Job<(Action, Value)>>,
     scan: Option<Job<Value>>,
     next: Option<Instant>,
@@ -246,20 +247,34 @@ impl Browser {
 
     pub fn show(&mut self, ui: &mut Ui, prefs: Preferences) -> Option<PathBuf> {
         let opened = self.poll(ui.ctx());
-        if self.job.is_some() {
-            ui.disable();
-        }
-        self.toolbar(ui);
+        let busy = self.job.is_some();
+        ui.add_enabled_ui(!busy, |ui| self.toolbar(ui));
         if let Some((text, color)) = &self.notice {
+            let text = self.building.message().unwrap_or(text);
             let bar = band(ui, 32.);
-            let area = cell(bar, 0., bar.width() - 40.);
+            let area = if busy {
+                let indicator = cell(bar, 0., 20.);
+                if prefs.animations && motion::permitted(ui.ctx()) {
+                    egui::Spinner::new()
+                        .color(tone(ui, BLUE))
+                        .paint_at(ui, indicator.shrink2(vec2(0., 6.)));
+                } else {
+                    icon(ui, indicator.center(), Icon::Clock, BLUE);
+                }
+                rest(bar, 28.)
+            } else {
+                cell(bar, 0., bar.width() - 40.)
+            };
             label(ui, area, text, small(), *color);
             ui.interact(area, ui.id().with("notice"), egui::Sense::hover())
                 .on_hover_text(text);
-            if self.job.is_none() && tool(ui, tail(bar, 32.), "Dismiss", Icon::Close).clicked() {
+            if !busy && tool(ui, tail(bar, 32.), "Dismiss", Icon::Close).clicked() {
                 self.notice = None;
             }
             ui.add_space(6.);
+        }
+        if busy {
+            ui.disable();
         }
         let action = egui::ScrollArea::vertical()
             .id_salt(("entries", self.tab, &self.source))
