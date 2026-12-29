@@ -224,6 +224,14 @@ impl Desktop {
         let Some(d) = self.devices.get_mut(path) else {
             return;
         };
+        if std::mem::take(&mut d.reveal_profile) {
+            ui.scroll_to_cursor(Some(egui::Align::TOP));
+        }
+        if let Some(update) = profile_changes::find(&self.library.updates, &d.status) {
+            sections::panel(ui, profile_changes::TITLE, |ui, _| {
+                profile_changes::show(ui, update)
+            });
+        }
         let buttons = d.status["panel"] == false && !super::board::display_model(&d.status);
         let bootsel = d.active() && session::enabled(&d.status, "bootsel");
         if buttons || bootsel {

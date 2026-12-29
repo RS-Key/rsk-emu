@@ -9,12 +9,14 @@ const SELECTION: &str = "selected-device";
 pub(super) struct Discovery {
     pub paths: Vec<PathBuf>,
     pub saved: Result<Value>,
+    pub updates: Result<profile::history::Updates>,
 }
 
 pub(super) fn discover() -> Result<Discovery> {
     Ok(Discovery {
         paths: endpoints()?,
         saved: library::commands::list(library::Kind::Device),
+        updates: profile::history::updates(),
     })
 }
 

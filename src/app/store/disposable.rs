@@ -7,7 +7,9 @@ use super::*;
 // Older stores have no reliable way to distinguish --store from a temporary key.
 const MARKER: &str = ".rsk-temporary-v1";
 
-fn root() -> Result<PathBuf> {
+pub(in crate::app) const BASE: &str = "rsk-base-";
+
+pub(in crate::app) fn root() -> Result<PathBuf> {
     #[cfg(unix)]
     let name = format!("rsk-emu-temp-{}", rustix::process::getuid().as_raw());
     #[cfg(windows)]

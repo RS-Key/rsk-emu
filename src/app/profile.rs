@@ -4,6 +4,7 @@
 pub(super) mod cache;
 mod compiler;
 pub(super) mod doctor;
+pub(super) mod history;
 mod previous;
 mod source;
 use super::*;
@@ -89,6 +90,7 @@ impl Usb {
     }
 }
 pub struct Build {
+    pub(super) origin: Option<history::Origin>,
     pub executable: PathBuf,
     pub metadata: Value,
     pub usb: Usb,
@@ -148,8 +150,7 @@ fn validate_device(p: &Profile, settings: &Value) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn document(text: &str) -> Result<Value> {
-    let mut p: Profile = parse(text)?;
+fn validate_document(mut p: Profile) -> Result<()> {
     ensure!(p.version == 1, "unsupported profile version");
     if let Some(rev) = &p.build.revision {
         source::validate(rev)?;
@@ -162,6 +163,11 @@ pub(super) fn document(text: &str) -> Result<Value> {
     let configured = settings(&mut p, None, true)?;
     validate_device(&p, &configured)?;
     p.usb.phy(p.presence)?;
+    Ok(())
+}
+
+pub(super) fn document(text: &str) -> Result<Value> {
+    validate_document(parse(text)?)?;
     let data: Value = parse(text)?;
     for app in [
         "device",
@@ -338,24 +344,35 @@ pub(super) const TEMPLATES: &[Template] = &[
     },
 ];
 
-pub(super) fn read_profile(path: &Path) -> Result<String> {
-    let path = if let Some(name) = path.to_str().and_then(|s| s.strip_prefix('@')) {
-        if let Some(template) = TEMPLATES.iter().find(|t| t.id == name) {
-            return Ok(toml::to_string(&(template.fields)())?);
-        }
-        super::library::commands::profile_path(name)?
-    } else {
-        path.to_owned()
+fn read_input(path: &Path) -> Result<(String, Option<String>)> {
+    let Some(name) = path.to_str().and_then(|s| s.strip_prefix('@')) else {
+        return Ok((fs::read_to_string(path).context("read key profile")?, None));
     };
-    fs::read_to_string(path).context("read key profile")
+    if let Some(template) = TEMPLATES.iter().find(|t| t.id == name) {
+        return Ok((toml::to_string(&(template.fields)())?, None));
+    }
+    let entry = library::Catalog::open()?.find(library::Kind::Profile, name)?;
+    let id = entry.info["id"].as_str().context("missing profile ID")?;
+    let text = fs::read_to_string(entry.dir.join("profile.toml")).context("read key profile")?;
+    Ok((text, Some(id.into())))
 }
+
+pub(super) fn read_profile(path: &Path) -> Result<String> {
+    Ok(read_input(path)?.0)
+}
+
 fn load(args: &NewKey) -> Result<Profile> {
-    let txt = match &args.profile {
-        Some(path) => read_profile(path)?,
-        None => "version = 1".into(),
+    Ok(load_input(args)?.0)
+}
+
+fn load_input(args: &NewKey) -> Result<(Profile, Option<history::Origin>)> {
+    let (txt, id) = match &args.profile {
+        Some(path) => read_input(path)?,
+        None => ("version = 1".into(), None),
     };
     let mut p: Profile = parse(&txt)?;
     ensure!(p.version == 1, "unsupported profile version");
+    let origin = id.map(|id| history::Origin::new(id, &p));
     if let Some(rev) = &args.revision {
         ensure!(
             p.build.revision.as_ref().is_none_or(|s| s == rev),
@@ -366,7 +383,7 @@ fn load(args: &NewKey) -> Result<Profile> {
     if let Some(rev) = &p.build.revision {
         source::validate(rev)?;
     }
-    Ok(p)
+    Ok((p, origin))
 }
 pub(super) fn build(
     args: &NewKey,
@@ -535,7 +552,7 @@ fn resolve_build(args: &NewKey, mode: BuildMode<'_>) -> Result<Build> {
         args.backend != Backend::Both,
         "choose native or picoem for one key"
     );
-    let mut p = load(args)?;
+    let (mut p, origin) = load_input(args)?;
     let mut exact = args.build_id.clone();
     let mut saved_revision = None;
     let mut saved_build = None;
@@ -837,6 +854,7 @@ fn resolve_build(args: &NewKey, mode: BuildMode<'_>) -> Result<Build> {
         metadata["sha256"] = record["artifacts"][args.backend.name()].clone();
     }
     Ok(Build {
+        origin,
         executable,
         metadata,
         display,

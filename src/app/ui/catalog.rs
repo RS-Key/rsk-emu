@@ -16,6 +16,7 @@ const TABS: [(Kind, &str); 3] = [
 
 #[derive(Default)]
 pub(super) struct Browser {
+    pub(super) updates: profile::history::Updates,
     pub(super) profiles: Option<profiles::Picker>,
     pub(super) draft: Option<form::Draft>,
     data: Value,

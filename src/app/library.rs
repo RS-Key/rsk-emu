@@ -475,7 +475,9 @@ pub(super) fn create(name: &str, mut key: NewKey) -> Result<Value> {
     key.export_only = true;
     key.usbredir = None;
     key.wait_pcsc = false;
-    control::initialize(key)?;
+    if let Some(origin) = control::initialize(key)? {
+        origin.save(stage.path(), &generation)?;
+    }
     Catalog::open()?.publish(Kind::Device, name, None, stage, &generation)
 }
 

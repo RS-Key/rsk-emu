@@ -18,7 +18,7 @@ fn info<'a>(entry: &'a Value, key: &str) -> &'a Value {
     entry.get(key).unwrap_or(&entry["build"][key])
 }
 
-fn heading(ui: &mut Ui, kind: Kind, entry: &Value, active: bool) -> bool {
+fn heading(ui: &mut Ui, kind: Kind, entry: &Value, active: bool, updated: bool) -> bool {
     let area = band(ui, 56.);
     let name = entry["name"].as_str().unwrap_or_default();
     let response = click(ui, area, "expand", name);
@@ -64,7 +64,9 @@ fn heading(ui: &mut Ui, kind: Kind, entry: &Value, active: bool) -> bool {
             INK
         },
     );
-    if !detail.is_empty() {
+    if updated {
+        profile_changes::badge(ui, cell(text, width, end - width - 8.));
+    } else if !detail.is_empty() {
         label(
             ui,
             cell(text, width, end - width - 8.),
@@ -346,6 +348,11 @@ impl Browser {
             }
             ui.add_space(4.);
             choice = actions(ui, kind, entry);
+            if kind == Kind::Device
+                && let Some(update) = profile_changes::find(&self.updates, entry)
+            {
+                profile_changes::show(ui, update);
+            }
             ui.spacing_mut().item_spacing.y = 0.;
             metadata::raw(ui, "Technical details", entry);
         });
@@ -399,7 +406,15 @@ impl Browser {
                     frame.show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.spacing_mut().item_spacing.y = 0.;
-                        if heading(ui, kind, &self.data[self.tab][i], active) {
+                        let entry = &self.data[self.tab][i];
+                        if heading(
+                            ui,
+                            kind,
+                            entry,
+                            active,
+                            kind == Kind::Device
+                                && profile_changes::find(&self.updates, entry).is_some(),
+                        ) {
                             choice = Some(Choice::Toggle(id));
                         }
                         state.show_body_unindented(ui, |ui| {

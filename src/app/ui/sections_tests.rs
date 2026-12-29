@@ -415,3 +415,79 @@ fn library_confirmation_belongs_to_one_row_and_escape_cancels_the_form() {
     let profile = draw(&mut desk, &ctx, vec![]);
     assert!(profile.contains_key("New profile") && !profile.contains_key("File"));
 }
+
+fn profile_update() -> profile::history::Update {
+    profile::history::Update {
+        name: "office".into(),
+        original: json!({"interfaces":["fido","ccid"], "timeout":20, "piv":{"pin":"hidden-old"}}),
+        current: json!({"interfaces":["fido","ccid","otp"], "timeout":45, "piv":{"pin":"hidden-new"}}),
+    }
+}
+
+#[test]
+fn profile_updated_opens_a_private_comparison_for_the_selected_key() {
+    for light in [false, true] {
+        for view in [View::Workbench, View::Focus] {
+            let ctx = egui::Context::default();
+            let mut desk = desktop(&ctx, light);
+            desk.switch_view(view);
+            let path = Path::new("demo");
+            desk.devices.get_mut(path).unwrap().status["session"] = json!("live");
+            desk.library.updates.insert("live".into(), profile_update());
+            let board = draw(&mut desk, &ctx, vec![]);
+            if view == View::Workbench {
+                assert!(board.contains_key("office"));
+            }
+            let button = board["Profile updated"].center();
+            assert!(board["View changes"].left() > button.x);
+            draw(&mut desk, &ctx, press(button));
+            assert!(desk.section() == Some(Section::Settings));
+            let settings = draw(&mut desk, &ctx, vec![]);
+            for field in [
+                "At creation",
+                "Current profile",
+                "FIDO, CCID",
+                "FIDO, CCID, OTP",
+                "20 s",
+                "45 s",
+                "PIV PIN",
+                "Changed",
+            ] {
+                assert!(
+                    settings.contains_key(field),
+                    "missing {field} in {:?}",
+                    settings.keys()
+                );
+            }
+            assert!(settings["45 s"].left() > settings["20 s"].right());
+            assert!(!settings.keys().any(|k| k.contains("hidden")));
+            desk.switch_view(view);
+            desk.devices.get_mut(path).unwrap().status["session"] = json!("another");
+            assert!(!draw(&mut desk, &ctx, vec![]).contains_key("Profile updated"));
+        }
+    }
+}
+
+#[test]
+fn profile_updated_expands_inside_the_saved_library_row() {
+    let ctx = egui::Context::default();
+    let mut desk = desktop(&ctx, true);
+    desk.page = Page::Library;
+    desk.library = catalog::Browser::fixture(json!([
+        [{"name":"alpha","id":"saved","board":"default","backend":"native"},
+         {"name":"beta","id":"other","board":"default","backend":"native"}],[],[]
+    ]));
+    desk.library
+        .updates
+        .insert("saved".into(), profile_update());
+    let list = draw(&mut desk, &ctx, vec![]);
+    let badge = list["Profile updated"];
+    assert_eq!(badge.center().y.round(), list["alpha"].center().y.round());
+    draw(&mut desk, &ctx, press(badge.center()));
+    let details = draw(&mut desk, &ctx, vec![]);
+    assert!(details.contains_key("Current profile") && details.contains_key("At creation"));
+    assert!(matches!(desk.page, Page::Library));
+    desk.library.updates.clear();
+    let unchanged = draw(&mut desk, &ctx, vec![]);
+    assert!(!unchanged.contains_key("Profile updated") && !unchanged.contains_key("At creation"));
+}

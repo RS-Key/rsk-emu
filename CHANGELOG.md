@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+- **Profile updated** compares a library profile with the settings used to
+  create a key. Choose **View changes** on a running key or expand its row
+  in **Library → Devices**. Existing keys keep their settings.
+
 - Closing the desktop or **Board only** offers one choice for all listed
   temporary keys. Keep them running in the background or stop them and
   delete their credentials. Saved devices and explicit stores keep running.

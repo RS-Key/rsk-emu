@@ -22,6 +22,7 @@ mod metadata;
 mod motion;
 mod offline;
 mod preferences;
+mod profile_changes;
 mod profiles;
 mod recordings;
 mod sections;
@@ -284,11 +285,22 @@ impl Desktop {
         if let Some(result) = Job::take(&mut self.scan) {
             match result {
                 Err(e) => self.scan_error = e.to_string(),
-                Ok(sidebar::Discovery { paths, saved }) => {
+                Ok(sidebar::Discovery {
+                    paths,
+                    saved,
+                    updates,
+                }) => {
                     self.scan_error.clear();
                     match saved {
                         Ok(rows) => self.update_saved(rows),
                         Err(error) => self.scan_error = error.to_string(),
+                    }
+                    match updates {
+                        Ok(data) => self.library.updates = data,
+                        Err(error) => {
+                            self.library.updates.clear();
+                            self.scan_error = format!("Cannot compare profiles: {error}");
+                        }
                     }
                     for d in self.devices.values_mut() {
                         d.present = false;
@@ -490,7 +502,7 @@ impl Desktop {
                     let mut prefs = self.prefs;
                     prefs.view = View::Focus;
                     let previous = key.tab;
-                    focus::show(&mut back, key, content, prefs, false);
+                    focus::show(&mut back, key, content, prefs, false, None);
                     key.tab = previous;
                 } else {
                     let mut back = child(ui, "background", content);
@@ -537,8 +549,9 @@ impl Desktop {
                             self.switch_view(View::Focus);
                         }
                     } else {
+                        let update = profile_changes::find(&self.library.updates, &key.status);
                         let (switch, title) =
-                            workspace::show(&mut area, key, content, self.prefs, shortcuts);
+                            workspace::show(&mut area, key, content, self.prefs, shortcuts, update);
                         heading = title;
                         if switch {
                             let tab = key.tab;

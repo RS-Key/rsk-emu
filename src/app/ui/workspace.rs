@@ -524,11 +524,12 @@ pub(super) fn show(
     r: Rect,
     prefs: Preferences,
     keys: bool,
+    update: Option<&profile::history::Update>,
 ) -> (bool, Rect) {
     board::led_dialog(ui.ctx(), d, prefs.pico);
     if prefs.view == View::Focus {
         d.tab = Tab::Workspace;
-        let head = focus::show(ui, d, r, prefs, keys);
+        let head = focus::show(ui, d, r, prefs, keys, update);
         if let Some(item) = d.confirm {
             item.confirm(d, ui.ctx());
         }
@@ -541,6 +542,7 @@ pub(super) fn show(
         area = below(area, 68.);
     }
     let area = notices(ui, d, area);
+    let area = profile_changes::notice(ui, d, area, update);
     workspace(&mut child(ui, "workspace", area), d, area, prefs, keys);
     if let Some(item) = d.confirm {
         item.confirm(d, ui.ctx());

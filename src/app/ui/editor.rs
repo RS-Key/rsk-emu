@@ -6,7 +6,7 @@ use std::io::Write;
 
 mod review;
 
-const CREDENTIALS: [(&str, &str, &str); 9] = [
+pub(super) const CREDENTIALS: [(&str, &str, &str); 9] = [
     ("device", "pin", "Screen PIN"),
     ("fido", "pin", "FIDO Client PIN"),
     ("piv", "pin", "PIV PIN"),

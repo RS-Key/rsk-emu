@@ -282,6 +282,7 @@ fn closing_during_discovery_includes_keys_that_have_not_answered_yet() {
             Ok(sidebar::Discovery {
                 paths: vec![],
                 saved: Ok(json!([])),
+                updates: Ok(Default::default()),
             })
         }));
         let (commands, _) = frame(&mut desk, &ctx, true, vec![]);

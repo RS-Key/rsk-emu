@@ -31,6 +31,7 @@ fn stopped_owner_never_advertises_the_last_live_attachment() {
                 Rect::from_min_size(egui::Pos2::ZERO, vec2(1200., 872.)),
                 Preferences::default(),
                 false,
+                None,
             );
         });
     });
@@ -75,6 +76,7 @@ fn rom_keeps_the_board_visible_and_never_prompts_for_a_touch() {
                             ..Default::default()
                         },
                         false,
+                        None,
                     );
                 });
             });
@@ -114,7 +116,7 @@ fn failed_worker(usb: bool, fault: Option<&str>) -> egui::FullOutput {
     ctx.run(Default::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             let area = Rect::from_min_size(egui::Pos2::ZERO, vec2(940., 556.));
-            show(ui, &mut device, area, prefs, false);
+            show(ui, &mut device, area, prefs, false, None);
         });
     })
 }

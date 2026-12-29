@@ -204,12 +204,6 @@ pub(in crate::app) fn devices() -> Result<Value> {
     }
     Ok(Value::Array(rows))
 }
-pub(in crate::app) fn profile_path(name: &str) -> Result<PathBuf> {
-    Ok(Catalog::open()?
-        .find(Profile, name)?
-        .dir
-        .join("profile.toml"))
-}
 impl Operation {
     pub(in crate::app) fn execute(self) -> Result<Value> {
         match self {

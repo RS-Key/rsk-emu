@@ -113,7 +113,14 @@ impl Desktop {
     }
 }
 
-pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, keys: bool) -> Rect {
+pub(super) fn show(
+    ui: &mut Ui,
+    d: &mut Device,
+    r: Rect,
+    prefs: Preferences,
+    keys: bool,
+    update: Option<&profile::history::Update>,
+) -> Rect {
     let (left, right) = layout(r);
     let short = right.height() < 595.;
     let panel = d.status["panel"] == true;
@@ -174,6 +181,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     }
     let gap = if short { 14. } else { 29. };
     let section = workspace::notices(ui, d, below(right, y + 55. + gap));
+    let section = profile_changes::notice(ui, d, section, update);
     line(ui, row(section, 0., 1.));
     let (title, context, symbol) = if unavailable || !d.active() {
         let hint = if !d.active() {

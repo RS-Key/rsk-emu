@@ -1683,3 +1683,34 @@ fn startup_reaps_an_abandoned_temporary_store_but_keeps_live_sessions() {
     app.ok(&["stop", "two"]);
     assert!(stores().is_empty());
 }
+
+#[test]
+fn saved_profile_origin_is_local_to_the_original_generation() {
+    let app = Labless::new();
+    let home = app.0.path();
+    fs::write(
+        home.join("demo.toml"),
+        "version = 1\n[usb]\ninterfaces = ['fido']\n",
+    )
+    .unwrap();
+    let profile = app.ok(&["profile", "import", "demo.toml", "demo"]);
+    let key = app.ok(&["create", "one", "--profile", "@demo"]);
+    let directory = home.join("lib/devices").join(key["id"].as_str().unwrap());
+    let path = directory.join("profile.json");
+    assert!(path.is_file(), "missing creation profile for saved device");
+    let origin: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(origin["profile"], profile["id"]);
+    assert_eq!(origin["key"], key["generation"]);
+    let id = profile["id"].as_str().unwrap();
+    assert!(!key.to_string().contains(id));
+    app.ok(&["profile", "delete", "demo", "--yes"]);
+    let started = app.ok(&["start", "one", "--export-only"]);
+    assert!(!started.to_string().contains(id));
+    assert_eq!(started["build"]["interfaces"], serde_json::json!(["fido"]));
+    app.ok(&["stop", "one"]);
+    let snap = app.ok(&["snapshot", "create", "one", "original"]);
+    assert!(!snap.to_string().contains(id));
+    assert!(snap["hashes"]["profile.json"].is_null());
+    let restored = app.ok(&["restore", "one", "--snapshot", "original", "--yes"]);
+    assert_ne!(origin["key"], restored["device"]["generation"]);
+}

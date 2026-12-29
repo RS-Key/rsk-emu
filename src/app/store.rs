@@ -311,9 +311,11 @@ impl Workspace {
         }
         Ok(())
     }
-    pub fn freeze(&mut self) -> Result<()> {
-        self.baseline = Some(Disposable::copy("rsk-base-", &self.root)?);
-        Ok(())
+    pub fn freeze(&mut self) -> Result<&Path> {
+        let baseline = self
+            .baseline
+            .insert(Disposable::copy(disposable::BASE, &self.root)?);
+        Ok(baseline.directory.path())
     }
     pub fn prepare_restore(&self) -> Result<Disposable> {
         let initial = self
