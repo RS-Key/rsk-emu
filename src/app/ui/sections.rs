@@ -126,13 +126,7 @@ impl Desktop {
         let mut area = below(r, 92.);
         match section {
             Section::Library => {
-                label(
-                    ui,
-                    sub,
-                    "Manage saved devices, snapshots and profiles.",
-                    body(),
-                    SUB,
-                );
+                label(ui, sub, self.library.hint(), body(), SUB);
             }
             Section::Recordings => {
                 label(
@@ -204,7 +198,7 @@ impl Desktop {
                 }
             }
             Section::Library => {
-                if let Some(p) = scroll.show(&mut body, |ui| self.library.show(ui)).inner {
+                if let Some(p) = self.library.show(&mut body, self.prefs) {
                     self.select(p)
                 } else if let Some(picker) = self.library.profiles.take() {
                     self.profiles = Some(picker);
@@ -217,7 +211,7 @@ impl Desktop {
                 }
             }
         }
-        if click.clicked() || escape {
+        if click.clicked() || (escape && !(section == Section::Library && self.library.cancel())) {
             self.switch_view(View::Workbench);
             ui.ctx().request_repaint();
         }

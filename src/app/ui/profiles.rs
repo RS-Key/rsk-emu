@@ -268,7 +268,12 @@ impl Desktop {
         };
         let selecting = matches!(self.page, Page::New);
         match picker.show(ctx, selecting) {
-            Some(Action::Close) => self.profiles = None,
+            Some(Action::Close) => {
+                self.profiles = None;
+                if matches!(self.page, Page::Library) {
+                    self.library.refresh();
+                }
+            }
             Some(Action::Manage) => {
                 self.profiles = None;
                 self.library.browse(library::Kind::Profile);

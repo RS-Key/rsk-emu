@@ -80,7 +80,7 @@ impl Destructive {
     }
 }
 
-fn menu_item(ui: &mut Ui, name: &str, glyph: Icon, danger: bool) -> bool {
+pub(super) fn menu_item(ui: &mut Ui, name: &str, glyph: Icon, danger: bool) -> bool {
     let r = band(ui, 34.);
     let res = click(ui, r, name, name);
     if res.hovered() || res.has_focus() {

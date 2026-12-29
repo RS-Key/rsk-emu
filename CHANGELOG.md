@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+- Expand a row in **Library** to preview a device, snapshot or profile
+  and use its actions. **More** includes rename and delete. Import files
+  from the toolbar. Restore a snapshot by selecting a stopped device.
+
 - The Workbench sidebar opens **Key settings**, **Events**, **Tests**,
   **Recordings** and **Library**. Find **Device & build** in **Key settings**.
   Use **Back to board** or **Escape** to return to the key.

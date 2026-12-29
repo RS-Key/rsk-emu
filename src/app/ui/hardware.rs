@@ -8,6 +8,13 @@ pub(super) const BOARDS: [(&str, &str); 3] = [
     ("Touch", profile::DISPLAY),
     ("Touch V2", profile::DISPLAY_V2),
 ];
+pub(super) fn board_name(board: &str) -> &str {
+    BOARDS
+        .iter()
+        .find(|(_, id)| *id == board)
+        .map_or(board, |(name, _)| name)
+}
+
 pub(super) const INTERFACES: [(&str, &str); 3] =
     [("fido", "FIDO HID"), ("ccid", "CCID"), ("otp", "OTP HID")];
 

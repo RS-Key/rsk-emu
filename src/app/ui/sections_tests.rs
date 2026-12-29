@@ -197,7 +197,7 @@ fn library_selection_keeps_the_running_display_and_its_settings() {
     let list = draw(&mut desk, &ctx, vec![]);
     draw(&mut desk, &ctx, press(list["saved"].center()));
     let details = draw(&mut desk, &ctx, vec![]);
-    assert!(details.contains_key("Selected device") && details.contains_key("Start"));
+    assert!(details.contains_key("Save snapshot") && details.contains_key("Start"));
     assert_eq!(desk.library.selected_device(), Some(id));
     desk.open_section(Section::Settings);
     let settings = draw(&mut desk, &ctx, vec![]);
@@ -331,4 +331,87 @@ fn build_and_device_details_expand_inside_settings() {
         );
         assert!(desk.section() == Some(Section::Settings));
     }
+}
+
+#[test]
+fn library_expands_only_the_chosen_row_and_keeps_actions_with_it() {
+    for light in [false, true] {
+        let ctx = egui::Context::default();
+        let mut desk = desktop(&ctx, light);
+        desk.page = Page::Library;
+        desk.library = catalog::Browser::fixture(json!([
+            [{"name":"alpha","id":"0123456789abcdef0123456789abcdef","backend":"native","board":"default"},
+             {"name":"beta","id":"1123456789abcdef0123456789abcdef","backend":"picoem","board":profile::DISPLAY_V2}],
+            [{"name":"before","id":"2123456789abcdef0123456789abcdef","source_id":"0123456789abcdef0123456789abcdef","description":"Clean setup"}],
+            [{"name":"lab","id":"3123456789abcdef0123456789abcdef"}]
+        ]));
+        let mut click = |name: &str| {
+            let frame = draw(&mut desk, &ctx, vec![]);
+            draw(&mut desk, &ctx, press(frame[name].center()));
+            draw(&mut desk, &ctx, vec![])
+        };
+        let open = click("alpha");
+        assert!(
+            open["Start"].top() < open["beta"].top(),
+            "actions must be inside the chosen row"
+        );
+        assert!(!open.contains_key("Manage selection") && !open.contains_key("Rename"));
+        let next = click("beta");
+        assert!(next["Start"].top() > next["beta"].bottom());
+        assert!(!click("beta").contains_key("Start"));
+        click("alpha");
+        let filtered = click("Related snapshots");
+        assert!(filtered.contains_key("Snapshots of alpha"));
+        let snap = click("before");
+        assert!(snap.contains_key("Start temporary copy") && snap.contains_key("Clean setup"));
+        click("Profiles");
+        let profile = click("lab");
+        assert!(profile.contains_key("Configure new key") && profile.contains_key("Edit / export"));
+        assert!(!profile.contains_key("Selected profile") && !profile.contains_key("File"));
+        assert!(!click("lab").contains_key("Configure new key"));
+    }
+}
+
+#[test]
+fn library_confirmation_belongs_to_one_row_and_escape_cancels_the_form() {
+    let ctx = egui::Context::default();
+    let mut desk = desktop(&ctx, false);
+    desk.page = Page::Library;
+    desk.library = catalog::Browser::fixture(json!([
+        [{"name":"alpha","id":"0123456789abcdef0123456789abcdef"},
+         {"name":"beta","id":"1123456789abcdef0123456789abcdef"}],[],[]
+    ]));
+    let mut click = |name: &str| {
+        let first = draw(&mut desk, &ctx, vec![]);
+        let pos = first
+            .get(name)
+            .unwrap_or_else(|| panic!("missing {name} in {:?}", first.keys()))
+            .center();
+        draw(&mut desk, &ctx, press(pos));
+        draw(&mut desk, &ctx, vec![]);
+        draw(&mut desk, &ctx, vec![])
+    };
+    click("alpha");
+    let actions = click("More");
+    assert!(actions.contains_key("Export private copy") && actions.contains_key("Rename"));
+    let delete = click("Delete");
+    assert!(delete.contains_key("Permanently delete alpha from the library."));
+    assert!(!delete.contains_key("File"));
+    click("Permanently delete alpha from the library.");
+    let other = click("beta");
+    assert!(!other.contains_key("Cancel") && !other.contains_key("Delete"));
+    let save = click("Save snapshot");
+    assert!(save.contains_key("Cancel") && save.contains_key("Name"));
+    assert!(!save.contains_key("File"));
+    draw(&mut desk, &ctx, escape());
+    let row = draw(&mut desk, &ctx, vec![]);
+    assert!(row.contains_key("Start") && !row.contains_key("Cancel"));
+    draw(&mut desk, &ctx, press(row["Import…"].center()));
+    let import = draw(&mut desk, &ctx, vec![]);
+    assert!(
+        import.contains_key("File") && import.contains_key("Name") && !import.contains_key("Start")
+    );
+    draw(&mut desk, &ctx, press(import["Profiles"].center()));
+    let profile = draw(&mut desk, &ctx, vec![]);
+    assert!(profile.contains_key("New profile") && !profile.contains_key("File"));
 }

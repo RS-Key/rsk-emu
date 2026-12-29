@@ -40,7 +40,7 @@ fn list(root: &Path) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
-fn age(time: SystemTime) -> String {
+pub(super) fn age(time: SystemTime) -> String {
     let seconds = time.elapsed().unwrap_or_default().as_secs();
     match seconds {
         0..60 => "Just now".into(),

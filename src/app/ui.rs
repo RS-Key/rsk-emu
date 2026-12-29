@@ -446,6 +446,9 @@ impl Desktop {
         }
         let content = self.shell(ui);
         self.content(ui, content);
+        if !matches!(self.page, Page::Library) {
+            self.library.cancel();
+        }
         self.profile_picker(ui.ctx());
     }
     fn content(&mut self, ui: &mut Ui, content: Rect) {
