@@ -200,6 +200,39 @@ fn picoem_bootsel_replaces_the_device_on_the_same_export() {
         assert_eq!(row["export_port"], key["export_port"]);
         assert_eq!(row["listening"], true);
     }
+    app.ok(&["stop", "one"]);
+
+    let image = image.canonicalize().unwrap();
+    let elf = image.to_str().unwrap();
+    app.ok(&["create", "saved", "--backend", "picoem", "--image", elf]);
+    let mut changed = fs::read(&image).unwrap();
+    changed.push(0);
+    fs::write(app.0.path().join("other.elf"), changed).unwrap();
+    app.fails(
+        &["start", "saved", "--export-only", "--image", "other.elf"],
+        "incompatible store or build",
+    );
+    let reopened = app.ok(&["start", "saved", "--export-only", "--image", elf]);
+    assert_eq!(reopened["backend"], "picoem");
+    assert_eq!(reopened["listening"], true);
+    app.ok(&["stop", "saved"]);
+    app.ok(&["snapshot", "create", "saved", "copy"]);
+    app.fails(
+        &["create", "other", "--snapshot", "copy", "--image", elf],
+        "saved state already specifies its build",
+    );
+    let fork = app.ok(&[
+        "start",
+        "--snapshot",
+        "copy",
+        "--name",
+        "two",
+        "--export-only",
+        "--image",
+        elf,
+    ]);
+    assert_eq!(fork["backend"], "picoem");
+    app.ok(&["stop", "two"]);
 }
 
 #[test]
@@ -1578,6 +1611,9 @@ fn damaged_build_can_be_removed_by_id_only_when_unused() {
     let clean = ["cache", "clean", &id, "--cache", "cache", "--apply"];
     lease.lock().unwrap();
     assert_eq!(app.ok(&clean)[0]["action"], "in-use");
+    // A concurrent test can fork while this lock is held. A duplicate
+    // descriptor in the child can outlive our close until exec.
+    lease.unlock().unwrap();
     drop(lease);
     assert_eq!(app.ok(&clean[..5])[0]["action"], "would-remove");
     assert!(path.exists());

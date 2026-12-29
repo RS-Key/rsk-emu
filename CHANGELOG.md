@@ -9,6 +9,8 @@
 
 ### Emulator
 
+- Reopen a saved Picoem key or snapshot created with an external
+  firmware image by passing the same ELF to `start --image`.
 - Native and Picoem support Async APDU v1 and CTAP polling over CCID.
   The request inspector distinguishes progress, cancellation and
   response fragments without displaying operation identifiers.
