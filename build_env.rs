@@ -5,8 +5,8 @@ pub const ARM_GCC: &str = "arm-none-eabi-gcc";
 
 // The TrustZone gateway needs the C frontend. GCC --version succeeds even
 // when a partial installation is missing cc1.
-pub fn check_gateway(compiler: &std::path::Path) -> anyhow::Result<()> {
-    let result = std::process::Command::new(compiler)
+pub fn check_gateway(mut compiler: std::process::Command) -> anyhow::Result<()> {
+    let result = compiler
         .args([
             "-mcpu=cortex-m33",
             "-mthumb",

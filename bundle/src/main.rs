@@ -297,7 +297,7 @@ fn main() -> Result<()> {
                 "{tool} did not run"
             );
             if tool == build_env::ARM_GCC {
-                build_env::check_gateway(Path::new(tool))?;
+                build_env::check_gateway(Command::new(tool))?;
             }
             println!("{tool} found");
         }

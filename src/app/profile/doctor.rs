@@ -202,15 +202,13 @@ fn inspect(key: &NewKey, local: Option<&Path>, build: bool, host: bool, bootrom:
         required.push("git")
     }
     for name in required {
-        let path = compiler::program(name);
-        let version = if build {
-            compiler::inspect(name).map(Some)
-        } else {
-            Ok(None)
-        };
-        match (path, version) {
-            (Ok(path), Ok(info)) => tools[name] = json!({"path":path,"version":info}),
-            (Err(e), _) | (_, Err(e)) => {
+        let probe = compiler::Tool::find(name).and_then(|tool| {
+            let version = build.then(|| compiler::inspect(name, &tool)).transpose()?;
+            Ok(json!({"path":tool.path,"version":version}))
+        });
+        match probe {
+            Ok(info) => tools[name] = info,
+            Err(e) => {
                 ready = false;
                 issue("missing_tool", format!("{name}: {e}"));
                 tools[name] = Value::Null;
@@ -267,7 +265,7 @@ fn offline_dependencies(key: &NewKey, local: Option<&Path>, features: &[String])
         check.cache = Some(tmp.path().to_owned());
     }
     let src = source::obtain(&check, local, profile.build.revision.as_deref())?;
-    let mut cmd = compiler::cargo(key, tmp.path(), "tree");
+    let mut cmd = compiler::cargo(key, tmp.path(), "tree")?;
     let manifest = match key.backend {
         Backend::Native => cache::worker_manifest(src.dir.path()),
         Backend::Picoem => "firmware/Cargo.toml",

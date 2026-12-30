@@ -34,7 +34,8 @@ pub fn validate(rev: &str) -> Result<()> {
     Ok(())
 }
 fn git(root: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git")
+    let out = compiler::Tool::find("git")?
+        .command()
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")

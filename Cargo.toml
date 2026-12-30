@@ -131,6 +131,8 @@ winit = { version = "0.30.13", default-features = false, features = ["x11"] }
 plist = "1"
 
 [target.'cfg(windows)'.dependencies]
+# Use Cargo's MSVC discovery when Explorer has no developer shell environment.
+find-msvc-tools = "0.1.18"
 interprocess = "2"
 # Pass the owner-only pipe ACL to interprocess without raw Win32 calls.
 widestring = "1"

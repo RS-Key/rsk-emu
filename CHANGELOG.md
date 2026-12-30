@@ -7,6 +7,10 @@
 
 ### Emulator
 
+- The build check and the compiler now look for Rust in Cargo's bin
+  directories and, on macOS, in Homebrew's standard locations. The
+  Windows app also looks for the MSVC linker installed with Visual Studio.
+
 - The built-in Native engine opens button and touchscreen keys saved by
   the 0.1.2 release. It checks the original executable, source archive
   and firmware revision. Custom builds still need their matching worker.
