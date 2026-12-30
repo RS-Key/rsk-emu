@@ -12,7 +12,7 @@ fn windows_icon() {
     println!("cargo:rerun-if-changed=packaging/rsk-emu.ico");
     let res = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("icon.res");
     #[cfg(windows)]
-    let compiler = find_msvc_tools::find_windows_sdk(&env::var("TARGET").unwrap())
+    let compiler = find_msvc_tools::find_windows_sdk(&env::var("CARGO_CFG_TARGET_ARCH").unwrap())
         .and_then(|sdk| {
             sdk.path()
                 .map(|dir| dir.join("rc.exe"))
