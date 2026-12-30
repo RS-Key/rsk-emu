@@ -3,7 +3,7 @@
 
 [package]
 name = "rsk-emu"
-version = "0.1.1"
+version = "0.1.2"
 license = "AGPL-3.0-only"
 edition = "2024"
 description = "rs-key software emulator — the applet stack on a socket, no hardware"

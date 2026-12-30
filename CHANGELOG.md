@@ -5,10 +5,13 @@
 
 ## [Unreleased]
 
-## [0.1.1]
+## [0.1.2]
 
 ### Emulator
 
+- On Windows, the emulator creates key libraries and temporary storage
+  with access limited to the current user from the start. It checks
+  existing directories without changing their permissions.
 - Windows checks the owner and permissions of existing key directories
   without loading the PowerShell security module. A failed permissions
   lookup and a shared directory now produce separate errors.
@@ -122,6 +125,11 @@
   platform SBOM. **Device & build** shows local changes and both hashes.
 - Windows clears a damaged cache entry once its last user exits.
   PowerShell 7 can reopen saved keys without a false permissions error.
+
+## [0.1.1]
+
+The Windows installation check failed when reopening the library.
+The tag remains available without release packages.
 
 ## [0.1.0]
 

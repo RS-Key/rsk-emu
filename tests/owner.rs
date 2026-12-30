@@ -105,6 +105,40 @@ fn private_library_reopens_with_powershell_7_module_paths() {
 
 #[cfg(windows)]
 #[test]
+fn private_library_is_created_for_the_current_user_before_reopening() {
+    let app = Labless::new();
+    let saved = app.ok(&["create", "one", "--backend", "native", "--offline"]);
+    let script = r"
+        $ErrorActionPreference = 'Stop'
+        $acl = [System.IO.Directory]::GetAccessControl($env:RSK_EMU_HOME)
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $type = [Security.Principal.SecurityIdentifier]
+        if ($acl.GetOwner($type) -ne $user) {throw 'wrong owner'}
+        if (!$acl.AreAccessRulesProtected) {throw 'inherits permissions'}
+        $rules = $acl.GetAccessRules($true,$true,$type)
+        if ($rules.Count -ne 1 -or $rules[0].IdentityReference -ne $user -or
+            $rules[0].AccessControlType -ne 'Allow' -or
+            $rules[0].FileSystemRights -ne 'FullControl' -or
+            $rules[0].InheritanceFlags -ne 'ContainerInherit, ObjectInherit') {
+            throw 'unexpected permissions'
+        }
+    ";
+    assert!(
+        Command::new(
+            Path::new(&std::env::var_os("SystemRoot").unwrap())
+                .join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+        )
+        .env("RSK_EMU_HOME", app.0.path().join("lib"))
+        .args(["-NonInteractive", "-NoProfile", "-Command", script])
+        .status()
+        .unwrap()
+        .success()
+    );
+    assert_eq!(app.ok(&["list"])[0]["id"], saved["id"]);
+}
+
+#[cfg(windows)]
+#[test]
 fn private_library_rejects_a_shared_directory_without_changing_it() {
     let app = Labless::new();
     let library = app.0.path().join("lib");
