@@ -9,6 +9,10 @@
 
 ### Emulator
 
+- In BOOTSEL on Windows, `picotool info -a` and readback after a write
+  could time out when WinUSB requested a larger buffer than the ROM
+  response. Picoem now uses the length in the PICOBOOT command.
+
 - On Linux, losing the X11 window or its display can close the desktop.
   Reopen it to reconnect to the running keys. The desktop now handles
   failed geometry and input requests during shutdown.

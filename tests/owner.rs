@@ -197,6 +197,9 @@ fn owner_delivers_stop_to_a_slow_pipe_reader() {
     assert!(!control.exists());
 }
 
+#[path = "owner/picoboot.rs"]
+mod picoboot;
+
 #[test]
 #[ignore = "requires a combined RP2350 firmware ELF"]
 fn picoem_bootsel_replaces_the_device_on_the_same_export() {
@@ -264,6 +267,7 @@ fn picoem_bootsel_replaces_the_device_on_the_same_export() {
     assert_eq!(&list[312..316], &[0x2e, 0x8a, 0, 0x0f]);
     assert_eq!(&list[323..], &[2, 8, 6, 80, 0, 255, 0, 0, 0]);
     drop(socket);
+    picoboot::round_trip(port);
     let firmware = app.ok(&["restart", "one"]);
     assert_eq!(firmware["bootloader"], false);
     for row in [rom, firmware] {

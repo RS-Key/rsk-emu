@@ -6,6 +6,7 @@
 
 mod board;
 pub(crate) mod inspect;
+mod picoboot;
 mod sockets;
 mod taps;
 mod transport;
