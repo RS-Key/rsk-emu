@@ -266,7 +266,10 @@ jobs:
                 throw "Wrong version after MSI upgrade"
               }
               Assert-Library $bin $key.id
-              & $bin start retained --offline --export-only --timeout 120 > $null
+              # PowerShell can wait for an inherited pipe until the owner stops.
+              Write-Host "Reopening the saved key from $version"
+              python -c 'import subprocess as sp, sys; sp.run(sys.argv[1:], stdin=sp.DEVNULL, stdout=sp.DEVNULL, check=True, timeout=150)' `
+                $bin start retained --offline --export-only --timeout 120
               if ($LASTEXITCODE -ne 0) { throw "Cannot reopen saved key after upgrade" }
               & $bin stop retained > $null
               if ($LASTEXITCODE -ne 0) { throw "Cannot stop saved key after upgrade" }
