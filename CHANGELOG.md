@@ -5,10 +5,13 @@
 
 ## [Unreleased]
 
-## [0.1.0]
+## [0.1.1]
 
 ### Emulator
 
+- Windows checks the owner and permissions of existing key directories
+  without loading the PowerShell security module. A failed permissions
+  lookup and a shared directory now produce separate errors.
 - Native and Picoem support Async APDU v1 and CTAP polling over CCID.
   The request inspector distinguishes progress, cancellation and response
   fragments without displaying operation identifiers.
@@ -119,3 +122,8 @@
   platform SBOM. **Device & build** shows local changes and both hashes.
 - Windows clears a damaged cache entry once its last user exits.
   PowerShell 7 can reopen saved keys without a false permissions error.
+
+## [0.1.0]
+
+The tag remains available. No packages were published. The Windows
+installation check failed when opening a second virtual key.

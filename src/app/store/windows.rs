@@ -49,7 +49,8 @@ fn private_directory(path: &Path, checked: &OnceLock<PathBuf>) -> Result<()> {
             let result = Command::new(
                 PathBuf::from(win).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
             )
-            // Windows PowerShell cannot load Get-Acl from inherited PowerShell 7 modules.
+            // A background owner cannot rely on loading the Get-Acl provider.
+            // Read the directory descriptor without importing shell modules.
             .env_remove("PSModulePath")
             .env("RSK_ACL_PATH", path)
             .args([
@@ -58,24 +59,29 @@ fn private_directory(path: &Path, checked: &OnceLock<PathBuf>) -> Result<()> {
                 "-Command",
                 r"
                     $ErrorActionPreference = 'Stop'
-                    $acl = Get-Acl -LiteralPath $env:RSK_ACL_PATH
+                    $PSModuleAutoLoadingPreference = 'None'
+                    $acl = [System.IO.Directory]::GetAccessControl($env:RSK_ACL_PATH)
                     $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
                     $trusted = @($user,'S-1-5-18','S-1-5-32-544')
                     $type = [Security.Principal.SecurityIdentifier]
-                    if ($acl.GetOwner($type).Value -notin $trusted) {exit 1}
+                    if ($acl.GetOwner($type).Value -notin $trusted) {exit 10}
                     $rules = $acl.GetAccessRules($true,$true,$type)
-                    if (!$rules.Count) {exit 1}
+                    if (!$rules.Count) {exit 11}
                     foreach ($rule in $rules) {
                         if ($rule.AccessControlType -eq 'Allow' -and
-                            $rule.IdentityReference.Value -notin $trusted) {exit 1}
+                            $rule.IdentityReference.Value -notin $trusted) {exit 12}
                     }
+                    exit 0
                 ",
             ])
             .output()?;
-            ensure!(
-                result.status.success(),
-                "use a private library accessible only to the current user, SYSTEM and administrators"
-            );
+            match result.status.code() {
+                Some(0) => {}
+                Some(10..=12) => bail!(
+                    "use a private library accessible only to the current user, SYSTEM and administrators"
+                ),
+                _ => bail!("could not read Windows directory permissions"),
+            }
         }
         Err(e) => return Err(e.into()),
     }

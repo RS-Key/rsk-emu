@@ -105,6 +105,29 @@ fn private_library_reopens_with_powershell_7_module_paths() {
 
 #[cfg(windows)]
 #[test]
+fn private_library_rejects_a_shared_directory_without_changing_it() {
+    let app = Labless::new();
+    let library = app.0.path().join("lib");
+    fs::create_dir(&library).unwrap();
+    let mut grant = Command::new(
+        Path::new(&std::env::var_os("SystemRoot").unwrap()).join(r"System32\icacls.exe"),
+    );
+    assert!(
+        grant
+            .arg(&library)
+            .args(["/grant", "*S-1-1-0:(RX)"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    for _ in 0..2 {
+        app.fails(&["list"], "use a private library");
+        assert_eq!(fs::read_dir(&library).unwrap().count(), 0);
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn owner_delivers_stop_to_a_slow_pipe_reader() {
     use std::io::{BufRead, BufReader, Write};
     use std::process::Stdio;
