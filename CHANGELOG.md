@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.1.3]
+
 ### Emulator
 
 - On Linux, losing the X11 window or its display can close the desktop.
