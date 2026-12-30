@@ -21,6 +21,7 @@ DESKTOP_ASSETS = {
     "GeistMono.ttf": "geist-mono-LICENSE.txt",
     "boards.zip": "README.md",
     "mark.rgba": "README.md",
+    "app.png": "README.md",
 }
 
 def check_assets(directory):

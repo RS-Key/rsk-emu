@@ -12,6 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from check_sources import DESKTOP_ASSETS, check_assets
 
 
+def test_packaged_desktop_assets_have_notices():
+    check_assets(Path(__file__).resolve().parents[1] / "src/app/ui/assets")
+
+
 @pytest.mark.parametrize(("filename", "notice"), DESKTOP_ASSETS.items())
 def test_asset_notice_is_mandatory(tmp_path, filename, notice):
     for name in set(DESKTOP_ASSETS) | set(DESKTOP_ASSETS.values()):
