@@ -23,11 +23,47 @@ pub(super) fn temporary() -> tempfile::Builder<'static, 'static> {
 }
 pub(super) const LOCK: &str = ".rs-key-lab";
 
+fn digest(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+}
+
+// Released Native 0.1.2 executables and their embedded source archives.
+// Windows packaged different source bytes. Never mix hashes across the pairs.
+fn native_012(saved: &Value, current: &Value) -> bool {
+    let source = match saved["artifacts"]["native"].as_str() {
+        Some("b651bf9fbc71c96a022993c120ebca1ad86311dd76ecdc8dab502adbc3079ae9") => {
+            "c6ab69d24b15ca316f0923ebff288c81bf8018b24dd247b872bbcc6120fe57d9"
+        }
+        Some(
+            "a77bf871e65c63ba710ce125d5b1b680f06702989d42b63b9670f123023c6db3"
+            | "ec0b392a8e7f2c8d2da98af107502628c7ff3071e0dfe6012c2c1b130677132f"
+            | "ebdff543e3031dbf6da23f40d80fdd9a443cea86196947609a1d2a024c3cc5e2",
+        ) => "7ef4d1704076517489b127b95219854d35dba39a01cd44026a0f94d7eca2a158",
+        _ => return false,
+    };
+    saved["source_hash"] == source
+        && saved["revision"] == "1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+        && matches!(
+            saved["board"].as_str(),
+            Some("default" | "waveshare-rp2350-touch-lcd-2.8")
+        )
+        && saved["features"].as_array().is_some_and(Vec::is_empty)
+        && current["version"] == "0.1.3"
+        && current["backend"] == "native"
+        && current["worker"]["protocol"] == 1
+        && current["worker"]["build_id"] == "builtin"
+}
+
 // The built-in worker shares an executable with the GUI. Repackaging or signing
 // it changes the executable digest even when all device inputs are identical.
 pub(super) fn compatible(saved: &Value, backend: &str, current: &Value) -> bool {
     let artifact = &saved["artifacts"][backend];
     if saved["board"] != current["board"] || saved["features"] != current["features"] {
+        return false;
+    }
+    if !digest(&current["sha256"]) {
         return false;
     }
     if artifact == &current["sha256"] {
@@ -37,11 +73,9 @@ pub(super) fn compatible(saved: &Value, backend: &str, current: &Value) -> bool 
         && current["source"] == "builtin"
         && saved["build_id"].is_null()
         && saved["requested_revision"].is_null()
-        && artifact
-            .as_str()
-            .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
-        && saved["source_hash"].is_string()
-        && saved["source_hash"] == current["source_hash"]
+        && digest(artifact)
+        && digest(&current["source_hash"])
+        && (saved["source_hash"] == current["source_hash"] || native_012(saved, current))
 }
 
 #[cfg(test)]
@@ -288,8 +322,11 @@ impl Workspace {
             let previous = read(&path)?;
             ensure!(
                 compatible(&previous, backend, &build.metadata),
-                "incompatible store or build"
+                "incompatible store or build. Keep a copy and reopen it with its original {backend} build"
             );
+            if args.backend == Backend::Native {
+                crate::store::check_image(&root.join(&filename))?;
+            }
         }
         Ok(Self {
             _temp: temp,

@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Emulator
+
+- The built-in Native engine opens button and touchscreen keys saved by
+  the 0.1.2 release. It checks the original executable, source archive
+  and firmware revision. Custom builds still need their matching worker.
+
 ## [0.1.2]
 
 ### Emulator
