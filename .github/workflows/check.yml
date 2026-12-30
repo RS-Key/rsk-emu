@@ -196,3 +196,29 @@ jobs:
           SH
           chmod +x "$launcher"
           nix develop "$src" --no-write-lock-file -c python3 scripts/check_local.py "$src" --binary "$launcher"
+
+  package-version:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.manifest.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: manifest
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # Exercise the installers before creating an immutable tag. Signing and
+  # publication still require a separate build from the protected tag.
+  packages:
+    needs: package-version
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/release-packages.yml
+    with:
+      version: ${{ needs.package-version.outputs.version }}
