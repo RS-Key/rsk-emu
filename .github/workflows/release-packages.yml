@@ -213,45 +213,73 @@ jobs:
         shell: pwsh
         run: |
           $bin = "$env:LOCALAPPDATA\Programs\RS-Key Emulator\rsk-emu.exe"
-          $env:RSK_EMU_HOME = "$env:RUNNER_TEMP\upgrade-library"
           $previous = "$env:RUNNER_TEMP\previous.msi"
+          $released = "$env:RUNNER_TEMP\rsk-emu-v0.1.2-windows-x64.msi"
           $candidate = (Get-Item candidate/*.msi).FullName
           $versionKey = 'HKCU:\Software\RS-Key\Emulator'
 
-          # Exercise MajorUpgrade on the first release using the same payload at a lower MSI version.
+          # Keep the same-payload control alongside the last published installer.
           wix build packaging/windows.wxs -arch x64 -d Version=0.0.1 -d "Input=$PWD\unpack" `
             -intermediateFolder "$env:RUNNER_TEMP\previous-obj" -pdbtype none -o $previous
           if ($LASTEXITCODE -ne 0) { throw "Cannot build the upgrade fixture" }
+          Invoke-WebRequest -OutFile $released -MaximumRetryCount 3 -Uri `
+            'https://github.com/RS-Key/rsk-emu/releases/download/v0.1.2/rsk-emu-v0.1.2-windows-x64.msi'
+          if ((Get-FileHash $released -Algorithm SHA256).Hash -ne
+              '1195ae7c5b42c65668472b38526c44d07376e146fba10e45ed5e6ed57aec7558') {
+            throw "Unexpected 0.1.2 MSI digest"
+          }
 
           function Invoke-Installer($operation, $file) {
             $result = Start-Process msiexec -ArgumentList "$operation `"$file`" /qn /norestart" -PassThru -Wait
             if ($result.ExitCode -ne 0) { throw "MSI $operation failed with $($result.ExitCode)" }
           }
           function Assert-Library($exe, $id) {
+            $acl = Get-Acl -LiteralPath $env:RSK_EMU_HOME
+            $type = [Security.Principal.SecurityIdentifier]
+            $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+            $rules = $acl.GetAccessRules($true, $true, $type)
+            if ($acl.GetOwner($type) -ne $user -or !$acl.AreAccessRulesProtected -or
+                $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $user -or
+                $rules[0].AccessControlType -ne 'Allow' -or $rules[0].FileSystemRights -ne 'FullControl') {
+              throw "Unexpected library permissions"
+            }
             $keys = @(& $exe list | ConvertFrom-Json)
             if ($LASTEXITCODE -ne 0 -or $keys.Count -ne 1 -or $keys[0].id -ne $id) {
               throw "Saved key missing or replaced"
             }
           }
 
-          if (Test-Path $bin) { throw "The previous install left an executable" }
-          Invoke-Installer /i $previous
-          $installed = $previous
-          try {
-            if ((Get-ItemPropertyValue $versionKey Version) -ne '0.0.1') { throw "Wrong fixture version" }
-            $key = & $bin create retained --backend native --offline | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0 -or !$key.id) { throw "Cannot create a saved key" }
-            Invoke-Installer /i $candidate
-            $installed = $candidate
-            if ((Get-ItemPropertyValue $versionKey Version) -ne $env:RSK_RELEASE_VERSION) {
-              throw "Wrong version after MSI upgrade"
+          foreach ($version in '0.0.1', '0.1.2') {
+            $env:RSK_EMU_HOME = "$env:RUNNER_TEMP\upgrade-library-$version"
+            $pathBefore = [Environment]::GetEnvironmentVariable('Path', 'User')
+            $installed = if ($version -eq '0.0.1') { $previous } else { $released }
+            if (Test-Path $bin) { throw "The previous install left an executable" }
+            Invoke-Installer /i $installed
+            try {
+              if ((Get-ItemPropertyValue $versionKey Version) -ne $version) { throw "Wrong fixture version" }
+              $key = & $bin create retained --backend native --offline | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0 -or !$key.id) { throw "Cannot create a saved key" }
+              Assert-Library $bin $key.id
+              Invoke-Installer /i $candidate
+              $installed = $candidate
+              if ((Get-ItemPropertyValue $versionKey Version) -ne $env:RSK_RELEASE_VERSION) {
+                throw "Wrong version after MSI upgrade"
+              }
+              Assert-Library $bin $key.id
+              & $bin start retained --offline --export-only --timeout 120 > $null
+              if ($LASTEXITCODE -ne 0) { throw "Cannot reopen saved key after upgrade" }
+              & $bin stop retained > $null
+              if ($LASTEXITCODE -ne 0) { throw "Cannot stop saved key after upgrade" }
+            } finally {
+              Invoke-Installer /x $installed
             }
-            Assert-Library $bin $key.id
-          } finally {
-            Invoke-Installer /x $installed
+            if (Test-Path $bin) { throw "Upgraded executable survived removal" }
+            if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $pathBefore) {
+              throw "User PATH changed after removal"
+            }
+            Assert-Library "$PWD\unpack\rsk-emu.exe" $key.id
+            Write-Host "Upgrade from $version passed"
           }
-          if (Test-Path $bin) { throw "Upgraded executable survived removal" }
-          Assert-Library "$PWD\unpack\rsk-emu.exe" $key.id
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ matrix.runner }}-${{ github.run_attempt }}
