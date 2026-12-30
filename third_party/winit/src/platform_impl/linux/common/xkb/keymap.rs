@@ -987,8 +987,9 @@ impl XkbKeymap {
                 &mut keysyms,
             );
 
-            if count == 1 && !keysyms.is_null() {
-                *keysyms
+            if count == 1 {
+                // XKB owns the returned array. Copy the only symbol before the next query.
+                keysyms.as_ref().copied().unwrap_or(0)
             } else {
                 0
             }
