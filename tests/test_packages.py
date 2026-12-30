@@ -472,6 +472,13 @@ def test_every_producer_pins_its_inventory_separately(tmp_path):
     valid = verify(env)
     assert valid.returncode == 0, valid.stderr
     for key, name in producers.items():
+        current = tmp_path / "inputs" / (name + "-2")
+        previous = current.with_name(name + "-1")
+        current.rename(previous)
+        mixed = verify(env)
+        assert mixed.returncode != 0
+        assert name + "-2/build-record.json" in mixed.stderr
+        previous.rename(current)
         changed = verify({**env, key: "f" * 64})
         assert changed.returncode != 0
         assert name + "-2/build-record.json: FAILED" in changed.stdout
