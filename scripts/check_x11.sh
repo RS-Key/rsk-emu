@@ -42,7 +42,10 @@ for mode in destroy disconnect; do
     wm=$!
     "$app" >"$mode.gui" 2>&1 &
     gui=$!
-    window=$(timeout 30 xdotool search --sync --onlyvisible --pid "$gui" --name "RS-Key Emulator" | head -1)
+    if ! window=$(timeout 30 xdotool search --sync --onlyvisible --all --pid "$gui" --name "RS-Key Emulator" | head -1); then
+        cat "$mode.xvfb" "$mode.openbox" "$mode.gui" >&2
+        exit 1
+    fi
     test "$(xdotool getwindowpid "$window")" = "$gui"
     xdotool windowactivate --sync "$window"
     sleep 1

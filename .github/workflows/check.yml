@@ -21,7 +21,10 @@ jobs:
         with:
           persist-credentials: false
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev libpcsclite-dev xvfb openbox xdotool libgl1-mesa-dri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libudev-dev libpcsclite-dev xvfb openbox xdotool \
+            libgl1-mesa-dri libgl1 libegl1 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
       - run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy
       - run: cargo fmt --all --check
       - run: cargo fmt --manifest-path bundle/Cargo.toml --check
