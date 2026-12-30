@@ -228,7 +228,7 @@ checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 [[package]]
 name = "crypto-bigint"
 version = "0.7.10"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "cpubits",
  "ctutils",
@@ -306,6 +306,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cx448"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31480a317eb32c6fc9b38022c57be98caaf3cfb586711c1b155078af3940e723"
+dependencies = [
+ "cpubits",
+ "cpufeatures 0.3.0",
+ "shake",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "der"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -344,6 +357,7 @@ dependencies = [
  "const-oid",
  "crypto-common 0.2.2",
  "ctutils",
+ "zeroize",
 ]
 
 [[package]]
@@ -774,7 +788,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "p256"
 version = "0.14.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "ecdsa",
  "elliptic-curve",
@@ -786,7 +800,7 @@ dependencies = [
 [[package]]
 name = "p384"
 version = "0.14.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "ecdsa",
  "elliptic-curve",
@@ -919,7 +933,7 @@ dependencies = [
 [[package]]
 name = "rsk-crypto"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -942,7 +956,7 @@ dependencies = [
 [[package]]
 name = "rsk-devconf"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "rsk-crypto",
  "rsk-fs",
@@ -953,10 +967,11 @@ dependencies = [
 [[package]]
 name = "rsk-ec"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "bp256",
  "bp384",
+ "cx448",
  "ecdsa",
  "ed25519-dalek",
  "elliptic-curve",
@@ -966,6 +981,7 @@ dependencies = [
  "p521",
  "primeorder",
  "rfc6979",
+ "rsk-p521",
  "rsk-secret",
  "x25519-dalek",
  "zeroize",
@@ -996,7 +1012,7 @@ dependencies = [
 [[package]]
 name = "rsk-fido"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "ed25519-dalek",
  "k256",
@@ -1018,7 +1034,7 @@ dependencies = [
 [[package]]
 name = "rsk-fs"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "heapless",
  "rsk-sdk",
@@ -1027,12 +1043,12 @@ dependencies = [
 [[package]]
 name = "rsk-led"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 
 [[package]]
 name = "rsk-mldsa"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "rsk-secret",
  "sha3",
@@ -1040,9 +1056,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsk-p521"
+version = "0.1.0"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
+dependencies = [
+ "p521",
+ "rsk-secret",
+ "zeroize",
+]
+
+[[package]]
 name = "rsk-phy"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "rsk-fs",
  "rsk-sdk",
@@ -1051,7 +1077,7 @@ dependencies = [
 [[package]]
 name = "rsk-sdk"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "rsk-secret",
  "zeroize",
@@ -1060,7 +1086,7 @@ dependencies = [
 [[package]]
 name = "rsk-secret"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "zeroize",
 ]
@@ -1068,7 +1094,7 @@ dependencies = [
 [[package]]
 name = "rsk-sha256"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "rsk-secret",
  "sha2 0.11.0",
@@ -1077,7 +1103,7 @@ dependencies = [
 [[package]]
 name = "rsk-sha512"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "digest 0.11.3",
 ]
@@ -1085,7 +1111,7 @@ dependencies = [
 [[package]]
 name = "rsk-usb"
 version = "0.1.0"
-source = "git+https://github.com/RS-Key/RS-Key?rev=1ed9e693f2f7b96016502a42ac807d67c5629ea7#1ed9e693f2f7b96016502a42ac807d67c5629ea7"
+source = "git+https://github.com/RS-Key/RS-Key?rev=ff5e93ba13a028467dc8de69fd206f57fd2cf3b4#ff5e93ba13a028467dc8de69fd206f57fd2cf3b4"
 dependencies = [
  "embassy-futures",
  "embassy-time",
@@ -1174,6 +1200,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "shake"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09057cb2149ad4cbd2da1e26b351f9a4c354219421229c69c3063e6f61947c4a"
+dependencies = [
+ "digest 0.11.3",
+ "keccak",
+ "sponge-cursor",
+]
+
+[[package]]
 name = "signature"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1181,6 +1218,15 @@ checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
 dependencies = [
  "digest 0.11.3",
  "rand_core",
+]
+
+[[package]]
+name = "sponge-cursor"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
+dependencies = [
+ "zeroize",
 ]
 
 [[package]]
