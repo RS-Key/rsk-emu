@@ -50,7 +50,7 @@ impl InputMethod {
                 (&mut styles) as *mut _,
                 std::ptr::null_mut::<()>(),
             )
-            .is_null()
+            .is_null() || styles.is_null()
             {
                 return None;
             }
@@ -60,6 +60,10 @@ impl InputMethod {
         let mut none_style = None;
 
         unsafe {
+            if (*styles).supported_styles.is_null() || (*styles).count_styles == 0 {
+                (xconn.xlib.XFree)(styles.cast());
+                return None;
+            }
             std::slice::from_raw_parts((*styles).supported_styles, (*styles).count_styles as _)
                 .iter()
                 .for_each(|style| match *style {

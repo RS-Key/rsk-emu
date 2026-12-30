@@ -19,6 +19,9 @@ destroy while the close dialog is open, and a lost display connection.
   the loop on XInput connection loss.
 - `event_processor.rs` handles input context failures during focus
   changes and window destruction.
+- `ime/input_method.rs` checks the returned XIM style list before
+  constructing a slice. In `linux/common/xkb/keymap.rs` a missing
+  keysym pointer produces the same result as a missing mapping.
 
 When a compatible release includes these fixes, remove the path override,
 the bundled copy and the corresponding source checks together. Run
