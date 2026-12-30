@@ -47,7 +47,7 @@ def check(web, local):
     picoem = ref["rp2350-emu"]["rev"]
     deps = read(manifest)
     direct = deps["dependencies"] if web else ref
-    forks = FORKS - {"sequential-storage"} if web else FORKS
+    forks = FORKS - {"sequential-storage"} if web else FORKS | {"winit"}
     if set(deps["patch"]["crates-io"]) != forks:
         raise SystemExit(f"{manifest} does not patch the expected forks")
     direct = {k for k, v in direct.items() if isinstance(v, dict) and v.get("git") == UPSTREAM}
@@ -67,6 +67,10 @@ def check(web, local):
                 raise SystemExit(f"unexpected Picoem source {pkg['source']}")
         elif name in {"rsk-emu", "rsk-native", "rsk-emu-chip", "rsk-emu-web"}:
             continue
+        elif name == "winit" and not web:
+            path = Path(pkg["manifest_path"]).resolve()
+            if pkg["source"] is not None or path != ROOT / "third_party/winit/Cargo.toml" or pkg["version"] != "0.30.13":
+                raise SystemExit(f"unexpected winit source at {path}")
         elif name in FORKS or name.startswith("rsk-"):
             folder = "third_party" if name in FORKS else "crates"
             path = Path(pkg["manifest_path"]).resolve()

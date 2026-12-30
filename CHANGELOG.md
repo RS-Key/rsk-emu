@@ -7,6 +7,10 @@
 
 ### Emulator
 
+- On Linux, losing the X11 window or its display can close the desktop.
+  Reopen it to reconnect to the running keys. The desktop now handles
+  failed geometry and input requests during shutdown.
+
 - On Windows, open **RS-Key Emulator** from Start or run
   `RS-Key Emulator.exe` from the ZIP. Both launch the desktop without a
   console window. Use `rsk-emu.exe` for terminal commands.

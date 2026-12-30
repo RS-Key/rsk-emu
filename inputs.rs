@@ -67,6 +67,8 @@ pub(crate) fn add(
             path.extension().and_then(|e| e.to_str()),
             Some("rs" | "x" | "ld" | "S" | "s" | "c" | "h")
         ) || name == ".cargo/config.toml"
+            || (name.starts_with("third_party/winit/")
+                && matches!(path.extension().and_then(|e| e.to_str()), Some("md" | "js")))
             || (name.starts_with("firmware/boards/") && name.ends_with(".toml")))
     {
         zip.start_file(format!("{prefix}{name}"), SimpleFileOptions::default())?;

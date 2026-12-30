@@ -220,6 +220,16 @@ fn bundled_sources_contain_the_exact_worker_without_the_desktop() {
     );
     assert_eq!(worker_manifest(tree), "worker/native/Cargo.toml");
     assert!(tree.join(worker_manifest(tree)).is_file());
+    let winit = tree.join("worker/third_party/winit");
+    for file in [
+        "Cargo.toml",
+        "LICENSE",
+        "src/lib.rs",
+        "src/changelog/v0.30.md",
+        "src/platform_impl/web/web_sys/worker.min.js",
+    ] {
+        assert!(winit.join(file).is_file(), "{file}");
+    }
     assert!(tree.join("third_party/ibm-plex/font_data.rs").is_file());
     for name in [
         "tools/emu",

@@ -5,6 +5,11 @@ The shared board model and browser emulator include work by Egor Ternovoi
 and Maxim Muravev from https://github.com/TheMaxMur/RS-Key/pull/184
 (revision 36ef5de50e629fa83f96e3638bfcdb20c0f020d1), AGPL-3.0-only.
 
+The desktop includes winit 0.30.13 by the winit contributors and Pierre
+Krieger, licensed under Apache-2.0 (LICENSE-APACHE). The X11 backend
+includes a backport of winit pull request 4909 and local changes to focus,
+input context cleanup and redraw handling. See third_party/winit.
+
 Bundled firmware notices follow.
 
 RS-Key (RSK) — an open security-key firmware for the RP2350
