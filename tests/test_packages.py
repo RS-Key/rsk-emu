@@ -6,6 +6,7 @@
 from pathlib import Path
 import hashlib
 import json
+import plistlib
 import subprocess
 import sys
 import tarfile
@@ -21,6 +22,38 @@ sys.path.pop(0)
 
 REVISION = "a" * 40
 VERSION = "0.0.0"
+
+
+def test_mac_seals_the_icon_and_licenses_before_creating_the_disk_image(tmp_path, monkeypatch):
+    binary = tmp_path / "rsk-emu"
+    binary.write_bytes(b"unsigned")
+    (tmp_path / "licenses").mkdir()
+    (tmp_path / "licenses" / "NOTICE").write_bytes(b"notice")
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **k: "app:\n /usr/lib/libSystem.B.dylib")
+    calls = []
+
+    def run(args, *, check):
+        assert check
+        calls.append(args[0])
+        app = tmp_path / "disk" / "RS-Key Emulator.app"
+        contents = app / "Contents"
+        meta = plistlib.loads((contents / "Info.plist").read_bytes())
+        assert meta["CFBundleIdentifier"] == "org.rs-key.emulator"
+        assert (contents / "Resources" / meta["CFBundleIconFile"]).read_bytes()[:4] == b"icns"
+        assert (contents / "Resources/licenses/NOTICE").read_bytes() == b"notice"
+        if args[0] == "codesign":
+            assert args[-1] == app
+            if "--sign" in args:
+                (contents / "MacOS/rsk-emu").write_bytes(b"sealed")
+            else:
+                assert {"--verify", "--strict"} <= set(args)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    info = {"version": VERSION, "sha256": {"binary": package.digest(binary)}}
+    package.mac(tmp_path, [binary], {"dmg": tmp_path / "package.dmg"}, info)
+    assert calls == ["codesign", "codesign", "hdiutil"]
+    assert info["sha256"]["binary"] == hashlib.sha256(b"sealed").hexdigest()
+    assert binary.read_bytes() == b"unsigned"
 
 
 def info(host):

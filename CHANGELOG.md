@@ -7,6 +7,10 @@
 
 ### Emulator
 
+- macOS uses the same RS-Key icon in Finder and in the running app.
+  The package now seals the icon and licenses with an ad hoc signature.
+  Apple has not notarized the app.
+
 - The build check and the compiler now look for Rust in Cargo's bin
   directories and, on macOS, in Homebrew's standard locations. The
   Windows app also looks for the MSVC linker installed with Visual Studio.

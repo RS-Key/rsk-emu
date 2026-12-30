@@ -11,6 +11,9 @@ server, system font installation or network connection.
   FontTools to instantiate the `wght` axis and clear the web font
   flavor. Keep both upstream SIL OFL 1.1 notices with the fonts.
 - `mark.rgba` is the 128 × 128 RGBA rendering of the RS-Key SVG mark.
+- `app.png` is the desktop icon for macOS and Windows. Regenerate it with
+  the ICNS and ICO files from the repository root on macOS using
+  `swift packaging/icons.swift`. The source is `packaging/rsk-emu.svg`.
 - `boards.zip` contains the three meshes and five print textures from
   the [RS-Key landing page](https://github.com/RS-Key/landing/tree/8297bd9b5c4674bbda818b981b7c740845e4f7a3/public/assets)
   (© 2026 RS-Key contributors, AGPL-3.0-only). The Token2 Pico is an

@@ -55,6 +55,14 @@ fn wake_after(ctx: &egui::Context, delay: Duration) {
 const MIN_WINDOW: egui::Vec2 = vec2(940., 660.);
 
 pub fn open(key: Option<NewKey>, path: Option<PathBuf>) -> Result<()> {
+    #[cfg(any(target_os = "macos", windows))]
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("ui/assets/app.png"))?;
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let icon = egui::IconData {
+        rgba: include_bytes!("ui/assets/mark.rgba").to_vec(),
+        width: 128,
+        height: 128,
+    };
     let options = eframe::NativeOptions {
         // Native Wayland leaves placement and stacking to the compositor.
         #[cfg(target_os = "linux")]
@@ -65,11 +73,7 @@ pub fn open(key: Option<NewKey>, path: Option<PathBuf>) -> Result<()> {
             }
         })),
         viewport: egui::ViewportBuilder::default()
-            .with_icon(egui::IconData {
-                rgba: include_bytes!("ui/assets/mark.rgba").to_vec(),
-                width: 128,
-                height: 128,
-            })
+            .with_icon(icon)
             .with_inner_size([1440., 900.])
             .with_min_inner_size(MIN_WINDOW),
         ..Default::default()

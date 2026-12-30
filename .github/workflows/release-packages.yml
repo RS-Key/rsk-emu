@@ -162,7 +162,16 @@ jobs:
           trap 'hdiutil detach "$mount"' EXIT
           ditto "$mount/RS-Key Emulator.app" "$RUNNER_TEMP/RS-Key Emulator.app"
           bin="$RUNNER_TEMP/RS-Key Emulator.app/Contents/MacOS/rsk-emu"
-          cmp target/rsk-emu/rsk-emu "$bin"
+          app="$RUNNER_TEMP/RS-Key Emulator.app"
+          codesign --verify --strict --verbose=2 "$app"
+          test "$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")" = rsk-emu.icns
+          cmp packaging/rsk-emu.icns "$app/Contents/Resources/rsk-emu.icns"
+          # Compare the installed executable with an independently sealed second build.
+          PYTHONPATH=packaging python3 -c 'from package import mac_bundle
+          import os
+          from pathlib import Path
+          mac_bundle(Path("reference"), Path("target/rsk-emu/rsk-emu"), os.environ["RSK_RELEASE_VERSION"])'
+          cmp "reference/RS-Key Emulator.app/Contents/MacOS/rsk-emu" "$bin"
           python3 packaging/smoke.py "$bin" --version "$RSK_RELEASE_VERSION" --revision "$GITHUB_SHA" \
             --sbom candidate/*.cdx.json --licenses "$(dirname "$bin")/../Resources/licenses"
       - name: Compare ZIP and installed MSI, then exercise the installed file
