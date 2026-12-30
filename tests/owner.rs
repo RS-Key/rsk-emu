@@ -936,6 +936,8 @@ fn doctor_distinguishes_running_and_building_without_tools() {
         let out = Command::new(env!("CARGO_BIN_EXE_rsk-emu"))
             .current_dir(app.0.path())
             .env("PATH", app.0.path())
+            // Desktop discovery also checks rustup and Homebrew outside PATH.
+            .env("RUSTC", app.0.path().join("missing-rustc"))
             .args([
                 "doctor",
                 "--backend",
