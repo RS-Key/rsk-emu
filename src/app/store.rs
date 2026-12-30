@@ -86,7 +86,7 @@ pub(super) mod windows;
 #[cfg(windows)]
 pub(super) fn user_sid() -> Result<String> {
     let root = std::env::var_os("SystemRoot").context("missing Windows directory")?;
-    let result = Command::new(PathBuf::from(root).join(r"System32\whoami.exe"))
+    let result = crate::child::command(PathBuf::from(root).join(r"System32\whoami.exe"))
         .args(["/user", "/fo", "csv", "/nh"])
         .output()?;
     ensure!(

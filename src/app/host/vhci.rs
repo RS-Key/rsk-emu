@@ -73,7 +73,7 @@ impl Link {
         };
         #[cfg(windows)]
         let mut cmd = {
-            let mut cmd = Command::new(client());
+            let mut cmd = crate::child::command(client());
             if args.starts_with(&["attach"]) {
                 cmd.args(["-t", &self.port.to_string()]);
             }

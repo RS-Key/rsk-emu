@@ -30,7 +30,8 @@ jobs:
       - if: runner.os == 'Windows'
         run: |
           rustup target add aarch64-pc-windows-msvc
-          cargo check --locked --tests --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
+          cargo check --locked --tests --features windows-launcher --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
+          cargo build --locked --release --features windows-launcher --bin rsk-emu-gui
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo clippy --locked --manifest-path bundle/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --workspace --locked

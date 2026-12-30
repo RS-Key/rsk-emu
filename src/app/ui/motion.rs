@@ -18,6 +18,7 @@ pub(super) fn next_frame(ctx: &Context) {
 }
 
 fn read_preference() -> Option<bool> {
+    #[cfg(not(windows))]
     use std::process::Command;
 
     #[cfg(target_os = "macos")]
@@ -27,10 +28,8 @@ fn read_preference() -> Option<bool> {
         .output().ok()?;
     #[cfg(windows)]
     let output = {
-        use std::os::windows::process::CommandExt;
         let root = PathBuf::from(std::env::var_os("SystemRoot")?);
-        Command::new(root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
-            .creation_flags(0x0800_0000)
+        crate::child::command(root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
             .args(["-NoProfile", "-NonInteractive", "-Command",
                 "-not [Windows.UI.ViewManagement.UISettings,Windows.UI.ViewManagement,ContentType=WindowsRuntime]::new().AnimationsEnabled"])
             .output().ok()?

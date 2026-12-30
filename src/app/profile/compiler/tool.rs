@@ -83,7 +83,7 @@ impl Tool {
     }
 
     pub fn command(&self) -> Command {
-        let mut cmd = Command::new(&self.path);
+        let mut cmd = crate::child::command(&self.path);
         #[cfg(target_env = "msvc")]
         if let Some(linker) = &self.linker {
             for (key, value) in linker.env() {

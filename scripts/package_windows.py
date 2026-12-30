@@ -12,6 +12,9 @@ def assemble(inputs, output):
     """The Rust build already contains both images and the silicon boot ROM."""
     output.mkdir(mode=0o700)
     shutil.copyfile(inputs / "rsk-emu.exe", output / "rsk-emu.exe")
+    gui = inputs / "rsk-emu-gui.exe"
+    if gui.is_file():
+        shutil.copyfile(gui, output / "RS-Key Emulator.exe")
 
 
 if __name__ == "__main__":

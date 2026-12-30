@@ -4,6 +4,7 @@
 [package]
 name = "rsk-emu"
 version = "0.1.3"
+default-run = "rsk-emu"
 license = "AGPL-3.0-only"
 edition = "2024"
 description = "rs-key software emulator — the applet stack on a socket, no hardware"
@@ -12,7 +13,14 @@ description = "rs-key software emulator — the applet stack on a socket, no har
 name = "rsk-emu"
 path = "src/main.rs"
 
+[[bin]]
+name = "rsk-emu-gui"
+path = "src/launcher.rs"
+required-features = ["windows-launcher"]
+
 [features]
+# cargo emu host includes the Start menu entry point in Windows packages.
+windows-launcher = []
 # Optional, only for the historical low-level SDL panel.
 raw-sdl = ["embedded-graphics-simulator/with-sdl"]
 advertise-pqc = ["rsk-fido/advertise-pqc"]
@@ -145,6 +153,10 @@ toml = "0.9"
 # Pack the same device inputs consumed by the offline builder.
 sha2 = "0.10"
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(windows)'.build-dependencies]
+# Locate the SDK resource compiler even outside a Developer Command Prompt.
+find-msvc-tools = "0.1.18"
 
 [dev-dependencies]
 quick-xml = { version = "0.42", features = ["serialize"] }

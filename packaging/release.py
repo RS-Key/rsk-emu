@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 import zipfile
 
-from package import LICENSES, TARGETS, VERSION, digest, package_names, pinned_revisions
+from package import LAUNCHER, LICENSES, TARGETS, VERSION, digest, package_names, pinned_revisions
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "RS-Key/rsk-emu"
@@ -131,12 +131,16 @@ def inputs(files, version, revision):
         common = images
         packages = package_names(version, platform)
         if "zip" in packages:
+            gui = [p for p in bom["components"] if p["type"] == "application"]
+            if (len(gui) != 1 or gui[0]["name"] != LAUNCHER or gui[0].get("version") != version
+                    or not has_digest(gui[0])):
+                raise ValueError(f"invalid inventory for {LAUNCHER}")
             with zipfile.ZipFile(files[packages["zip"]]) as archive:
                 if archive.namelist().count("rsk-emu.exe") != 1:
-                    raise ValueError("expected one Windows executable")
+                    raise ValueError("expected one Windows CLI executable")
                 with archive.open("rsk-emu.exe") as file:
                     verify_binary(file, app, sources)
-                verify_notices(notices, archive.namelist(), archive.open)
+                verify_files(notices + gui, archive.namelist(), archive.open)
         if "tar" in packages:
             with tarfile.open(files[packages["tar"]], "r:gz") as archive:
                 if archive.getnames().count("rsk-emu") != 1 or not archive.getmember("rsk-emu").isfile():
@@ -146,16 +150,16 @@ def inputs(files, version, revision):
                 regular = [entry.name for entry in archive if entry.isfile()]
                 if any(not entry.isfile() for entry in archive if entry.name.startswith("licenses/")):
                     raise ValueError("expected regular license files")
-                verify_notices(notices, regular, archive.extractfile)
+                verify_files(notices, regular, archive.extractfile)
 
 
-def verify_notices(notices, names, open_member):
-    for notice in notices:
-        name = notice["name"]
+def verify_files(entries, names, open_member):
+    for entry in entries:
+        name = entry["name"]
         if names.count(name) != 1:
             raise ValueError(f"expected exactly one {name}")
         with open_member(name) as file:
-            if hashlib.file_digest(file, "sha256").hexdigest() != notice["hashes"][0]["content"]:
+            if hashlib.file_digest(file, "sha256").hexdigest() != entry["hashes"][0]["content"]:
                 raise ValueError(f"{name} differs from SBOM")
 
 

@@ -185,6 +185,22 @@ jobs:
           if ($result.ExitCode -ne 0) { throw "MSI installation failed" }
           try {
             if ((Get-FileHash $bin).Hash -ne (Get-FileHash unpack/rsk-emu.exe).Hash) { throw "EXE mismatch" }
+            $gui = Join-Path (Split-Path $bin) 'RS-Key Emulator.exe'
+            if ((Get-FileHash $gui).Hash -ne (Get-FileHash 'unpack/RS-Key Emulator.exe').Hash) { throw "GUI mismatch" }
+            $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'RS-Key Emulator.lnk'
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+            if ($shortcut.TargetPath -ne $gui) { throw "Wrong Start menu target" }
+            Add-Type -AssemblyName System.Drawing
+            foreach ($exe in @($gui, $bin)) {
+              $bytes = [IO.File]::ReadAllBytes($exe)
+              $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+              $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 24 + 68)
+              $expected = if ($exe -eq $gui) { 2 } else { 3 }
+              if ($subsystem -ne $expected) { throw "Wrong PE subsystem for $exe" }
+              $icon = [Drawing.Icon]::ExtractAssociatedIcon($exe)
+              if (!$icon) { throw "Missing application icon" }
+              $icon.Dispose()
+            }
             python packaging/smoke.py $bin --version $env:RSK_RELEASE_VERSION --revision $env:GITHUB_SHA `
               --sbom (Get-Item candidate/*.cdx.json).FullName --licenses (Join-Path (Split-Path $bin) licenses)
             if ($LASTEXITCODE -ne 0) { throw "Smoke test failed" }

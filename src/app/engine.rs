@@ -22,7 +22,7 @@ pub struct Engine {
 }
 impl profile::Build {
     pub fn command(&self) -> Command {
-        let mut cmd = Command::new(&self.executable);
+        let mut cmd = crate::child::command(&self.executable);
         cmd.arg("raw").env_remove("RSK_EMU_LOCAL_USB");
         if let Some(serial) = &self.identity {
             cmd.args(["--serial", serial]);

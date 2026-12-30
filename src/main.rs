@@ -19,6 +19,8 @@ mod async_apdu;
 mod bcd;
 mod button;
 mod ccid;
+#[cfg(not(native_worker))]
+mod child;
 mod commands;
 mod device;
 mod display;

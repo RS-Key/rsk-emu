@@ -372,7 +372,7 @@ pub(super) fn compile(
     File::create_new(dir.join("lease"))?;
     let mut m = json!({"feature_map":feature_map,"plan":plan,"build_id":id,"modified":src.modified,"origin":src.origin,"sha256":digest(&path)?,"bytes":path.metadata()?.len()});
     if args.backend == Backend::Native {
-        let output = Command::new(&path).arg("__native-info").output()?;
+        let output = crate::child::command(&path).arg("__native-info").output()?;
         ensure!(
             output.status.success(),
             "native worker did not report its capabilities"

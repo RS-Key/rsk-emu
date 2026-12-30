@@ -21,6 +21,7 @@ import tomllib
 import zipfile
 
 HERE = Path(__file__).resolve().parent
+LAUNCHER = "RS-Key Emulator.exe"
 LICENSES = ("LICENSE", "LICENSE-AGPL", "LICENSE-APACHE", "LICENSE-MIT", "NOTICE", "bootrom.txt")
 TARGETS = {
     "aarch64-apple-darwin": "macos-arm64",
@@ -54,6 +55,8 @@ def validate(info, version, revision):
             or info["profile"] != "release"):
         raise ValueError("unexpected firmware configuration")
     hashes = [info["sha256"][key] for key in ("binary", "button", "display", "bootrom", "source", "worker")]
+    if TARGETS[info["host"]] == "windows-x64":
+        hashes.append(info["sha256"].get("launcher", ""))
     if len(set(hashes)) != len(hashes) or any(not re.fullmatch("[0-9a-f]{64}", value) for value in hashes):
         raise ValueError("invalid input checksums")
     if (info.get("firmware_revision"), info["picoem"]) != pinned_revisions():
@@ -84,6 +87,9 @@ def sbom(info):
               "purl": f"pkg:cargo/{name}@{version}"} for name, version in info["crates"]]
     parts.extend({"type": "file", "name": name, "hashes": [{"alg": "SHA-256", "content": value}]}
                  for name, value in sorted(info["licenses"].items()))
+    if TARGETS[info["host"]] == "windows-x64":
+        parts.append({"type": "application", "name": LAUNCHER, "version": info["version"],
+                      "hashes": hashes("launcher")})
     properties = [{"name": "rs-key:" + k, "value": info[k]}
                   for k in ("revision", "firmware_revision", "host", "picoem", "rustc")]
     properties.extend({"name": f"rs-key:{part}_sha256", "value": info["sha256"][part]}
@@ -228,6 +234,15 @@ def package(source, dest, version, revision, epoch):
         if digest(paths[0]) != info["sha256"]["binary"]:
             raise ValueError("binary differs from build record")
         info["licenses"] = {p.relative_to(staging).as_posix(): digest(p) for p in paths[1:]}
+        if platform == "windows-x64":
+            launcher = source / LAUNCHER
+            if launcher.is_symlink() or not launcher.is_file():
+                raise ValueError(f"invalid package input {LAUNCHER}")
+            gui = staging / LAUNCHER
+            shutil.copyfile(launcher, gui)
+            if digest(gui) != info["sha256"]["launcher"]:
+                raise ValueError(f"{LAUNCHER} differs from build record")
+            paths.append(gui)
         outputs = {key: staging / name for key, name in names.items()}
         outputs["sbom"] = staging / (prefix + ".cdx.json")
         packages = {key: outputs[key] for key in names}

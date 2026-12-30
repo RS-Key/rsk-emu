@@ -7,6 +7,10 @@
 
 ### Emulator
 
+- On Windows, open **RS-Key Emulator** from Start or run
+  `RS-Key Emulator.exe` from the ZIP. Both launch the desktop without a
+  console window. Use `rsk-emu.exe` for terminal commands.
+
 - macOS uses the same RS-Key icon in Finder and in the running app.
   The package now seals the icon and licenses with an ad hoc signature.
   Apple has not notarized the app.
