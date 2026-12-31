@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.1.3]
+
 ### Picoem
 
 - Apply RP2350 page and key permissions to the mounted OTP model. Fresh
@@ -12,11 +14,6 @@
   The serial [experiment API](chip/EXPERIMENTS.md#otp-programming-experiments)
   exposes command completion, in-memory faults and watchdog selection.
   Burn records now contain the cycle and changed row index only.
-
-## [0.1.3]
-
-### Picoem
-
 - The desktop and web builds use the Picoem fix for threaded bus handoff
   when the serial observer is active.
 - Add [in-memory chip experiments](chip/EXPERIMENTS.md) for reset
@@ -28,6 +25,9 @@
   Saved device formats and ordinary restart behavior are unchanged.
 
 ### Emulator
+
+- Add a [portable agent skill](skills/rsk-emu/SKILL.md) for running
+  isolated virtual keys and diagnosing device connections.
 
 - When loading a custom Picoem ELF over USB/IP, set `usb.vid` and
   `usb.pid` in the profile to match the board. The emulator checks

@@ -184,6 +184,25 @@ Sign in with `trial`. Run `rsk-emu stop trial` and repeat the last
 
 </details>
 
+## Use the agent skill
+
+The [rsk-emu skill](skills/rsk-emu/SKILL.md) walks a coding agent through
+a disposable key, backend selection, input and USB diagnostics. Copy the
+whole `skills/rsk-emu` directory, including `references`, to one project
+location. Keep any existing local version until you compare the files.
+
+| Client | Destination | Explicit request |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/rsk-emu/` | `$rsk-emu` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/rsk-emu/` | `/rsk-emu` |
+| [Cursor](https://cursor.com/docs/context/skills) | `.cursor/skills/rsk-emu/` | Select `rsk-emu` in the slash menu |
+
+Start a session in the project and ask the agent to test a temporary
+Native button key with a timeline marker, without attaching USB.
+For clients without skill discovery, open this checkout and ask them to
+read `skills/rsk-emu/SKILL.md` and follow the linked references for that
+task. The skill uses the same [CLI](#work-from-a-terminal) in each client.
+
 ## Building from source
 
 Install Git, Rust and the [host build tools](https://docs.rskey.dev/emulator/install/source.html#prepare-the-checkout).
