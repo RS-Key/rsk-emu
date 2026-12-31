@@ -38,6 +38,19 @@ fn terminal_presence_accepts_and_declines_lines() {
 }
 
 #[test]
+fn owner_auto_consumes_the_owner_reply_without_claiming_a_display() {
+    let (tx, rx) = mpsc::channel();
+    tx.send("touch 1".to_owned()).unwrap();
+    let mut presence = EmuPresence::new(
+        PresenceMode::OwnerAuto,
+        Some(rx),
+        Arc::new(Signals::default()),
+    );
+    assert!(!rsk_sdk::UserPresence::shows_confirm(&presence));
+    assert_eq!(presence.ask(Confirm::titled("Test?")), Verdict::Confirmed);
+}
+
+#[test]
 fn delayed_presence_marks_pending_and_auto_confirms() {
     let signals = Arc::new(Signals::default());
     signals.set_wait_scope(SCOPE_FIDO);

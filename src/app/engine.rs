@@ -57,6 +57,7 @@ impl Engine {
     pub fn spawn(options: &NewKey, b: &profile::Build, root: &Path) -> Result<Self> {
         let mut cmd = b.command();
         cmd.env_remove("RSK_EMU_OWNER_BUS")
+            .env_remove(crate::presence::OWNER_AUTO)
             .env("RSK_EMU_OWNED", "1")
             .env("RSK_EMU_INSPECT_USB", "1")
             .env_remove("RSK_EMU_USB_PROFILE")
@@ -106,6 +107,9 @@ impl Engine {
         } else {
             cmd.env("RSK_EMU_OWNER_BUS", "1")
                 .env("RSK_EMU_USB_PROFILE", serde_json::to_string(&b.usb)?);
+            if options.auto {
+                cmd.env(crate::presence::OWNER_AUTO, "1");
+            }
         }
         let mut engine = Self::launch(
             cmd,

@@ -327,7 +327,12 @@ fn raw(mut args: std::iter::Peekable<impl Iterator<Item = String>>) {
     if tap_script.is_some() && tap_port.is_some() {
         die("--taps and --taps-port are two fingers on one pad — pick one");
     }
-    cfg.presence = if touch {
+    cfg.presence = if touch
+        && matches!(usb, Some(UsbExport::Owner))
+        && std::env::var_os(presence::OWNER_AUTO).is_some()
+    {
+        PresenceMode::OwnerAuto
+    } else if touch {
         PresenceMode::Terminal
     } else if let Some(delay) = auto_touch {
         PresenceMode::Delayed(delay)
@@ -387,7 +392,11 @@ fn raw(mut args: std::iter::Peekable<impl Iterator<Item = String>>) {
     // The terminal is the only input the prompt has, so it is read once, here,
     // and handed to the device thread — two readers of stdin would race for the
     // same line.
-    let lines = (cfg.presence == PresenceMode::Terminal).then(|| {
+    let lines = matches!(
+        cfg.presence,
+        PresenceMode::Terminal | PresenceMode::OwnerAuto
+    )
+    .then(|| {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let mut input = std::io::stdin().lock();

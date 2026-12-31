@@ -3,9 +3,9 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-pub(super) fn round_trip(port: u16) {
+fn configured(port: u16, vid_pid: [u8; 4]) -> impl FnMut(u8, &[u8], u32) -> Vec<u8> {
     let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -16,10 +16,10 @@ pub(super) fn round_trip(port: u16) {
     socket.write_all(&import).unwrap();
     let mut device = [0; 320];
     socket.read_exact(&mut device).unwrap();
-    assert_eq!(&device[308..312], &[0x2e, 0x8a, 0, 0x0f]);
+    assert_eq!(&device[308..312], &vid_pid);
 
     let mut seq = 0u32;
-    let mut transfer = |ep: u8, out: &[u8], want: u32| {
+    let mut transfer = move |ep: u8, out: &[u8], want: u32| {
         seq += 1;
         let mut submit = [0; 48];
         submit[3] = 1;
@@ -51,6 +51,68 @@ pub(super) fn round_trip(port: u16) {
         data
     };
     transfer(0, &[], 0);
+    transfer
+}
+
+#[test]
+fn native_auto_button_enforces_the_reset_window() {
+    use rsk_fido::{CTAP2_OK, CtapError, consts::CTAP_RESET};
+    use rsk_usb::ctaphid::{
+        CID_BROADCAST, CTAPHID_CBOR, CTAPHID_INIT, CTAPHID_KEEPALIVE, HID_RPT_SIZE,
+    };
+
+    let app = super::Labless::new();
+    let row = app.ok(&[
+        "start",
+        "--name",
+        "one",
+        "--backend",
+        "native",
+        "--board",
+        "default",
+        "--auto",
+        "--offline",
+        "--export-only",
+    ]);
+    assert_eq!(row["build"]["presence"], "auto");
+    let port = u16::try_from(row["export_port"].as_u64().unwrap()).unwrap();
+    let mut transfer = configured(port, [0x12, 0x09, 0xf1, 0xd2]);
+    let mut exchange = |channel: [u8; 4], command: u8, payload: &[u8]| {
+        let mut frame = [0; HID_RPT_SIZE];
+        frame[..4].copy_from_slice(&channel);
+        frame[4] = command;
+        frame[5..7].copy_from_slice(&(payload.len() as u16).to_be_bytes());
+        frame[7..7 + payload.len()].copy_from_slice(payload);
+        // The default composite profile has the keyboard on IN 1 and FIDO on OUT 1 / IN 2.
+        transfer(1, &frame, 0);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let reply = transfer(2, &[], HID_RPT_SIZE as u32);
+            assert_eq!(reply.len(), HID_RPT_SIZE);
+            assert_eq!(reply[..4], channel);
+            if reply[4] == CTAPHID_KEEPALIVE {
+                assert!(Instant::now() < deadline, "still waiting for presence");
+                continue;
+            }
+            assert_eq!(reply[4], command);
+            let len = u16::from_be_bytes([reply[5], reply[6]]);
+            break reply[7..7 + usize::from(len)].to_vec();
+        }
+    };
+    let nonce = b"reset-up";
+    let init = exchange(CID_BROADCAST.to_be_bytes(), CTAPHID_INIT, nonce);
+    assert_eq!(&init[..8], nonce);
+    let cid = init[8..12].try_into().unwrap();
+    assert_eq!(exchange(cid, CTAPHID_CBOR, &[CTAP_RESET]), [CTAP2_OK]);
+    std::thread::sleep(Duration::from_secs(13));
+    assert_eq!(
+        exchange(cid, CTAPHID_CBOR, &[CTAP_RESET]),
+        [CtapError::NotAllowed as u8]
+    );
+}
+
+pub(super) fn picoboot(port: u16) {
+    let mut transfer = configured(port, [0x2e, 0x8a, 0, 0x0f]);
 
     // Write one SRAM page, then read it as requested by libusb and as
     // forwarded by WinUSB through usbip-win2. Both must end after four packets.

@@ -9,6 +9,10 @@
 
 ### Emulator
 
+- Native button keys started with `--auto` now reject a CTAP reset
+  more than ten seconds after startup. A timer used to count as a
+  person reading a confirmation.
+
 - In BOOTSEL on Windows, `picotool info -a` and readback after a write
   could time out when WinUSB requested a larger buffer than the ROM
   response. Picoem now uses the length in the PICOBOOT command.
