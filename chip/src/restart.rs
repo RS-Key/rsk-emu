@@ -13,6 +13,7 @@ pub struct Retention {
     pub sram: [bool; 10],
     pub bootram: bool,
     pub boot_locks: bool,
+    /// The OTP PSM stage includes the controller, entered keys and software locks.
     pub otp_locks: bool,
 }
 
@@ -59,9 +60,7 @@ impl Chip {
         if self.watchdog_selection() != Some(ROM_SELECTION) {
             return Err("unsupported watchdog selection".into());
         }
-        let cause = self.watchdog_cause().ok_or("no mounted watchdog request")?;
-        self.restart(
-            cause,
+        self.restart_selected_watchdog(
             Retention {
                 sram,
                 bootram,
@@ -78,6 +77,19 @@ impl Chip {
         } else {
             Cause::WatchdogTimer
         })
+    }
+
+    /// Resolve OTP reset from the mounted PSM. Other unknown domains stay explicit.
+    pub fn restart_selected_watchdog(
+        self,
+        mut keep: Retention,
+        seed: &[u8],
+    ) -> Result<Self, String> {
+        let cause = self.watchdog_cause().ok_or("no mounted watchdog request")?;
+        let wdsel = self.watchdog_selection().ok_or("missing PSM")?;
+        let domains = cause.domains_with_wdsel(wdsel);
+        keep.otp_locks = retain(domains.otp_controller, keep.otp_locks);
+        self.restart(cause, keep, seed)
     }
 
     /// Rebuild over the actual flash bytes without reapplying ELF segments.

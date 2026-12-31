@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Picoem
+
+- Apply RP2350 page and key permissions to the mounted OTP model. Fresh
+  virtual devices include factory page locks. Saved OTP files load unchanged.
+  The serial [experiment API](chip/EXPERIMENTS.md#otp-programming-experiments)
+  exposes command completion, in-memory faults and watchdog selection.
+  Burn records now contain the cycle and changed row index only.
+
 ## [0.1.3]
 
 ### Picoem

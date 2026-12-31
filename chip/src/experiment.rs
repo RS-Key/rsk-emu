@@ -24,6 +24,20 @@ pub enum Action {
 }
 
 impl Chip {
+    /// One virtual fault, consumed by the next permitted START for this row.
+    pub fn arm_otp_fault(
+        &mut self,
+        row: usize,
+        fault: crate::otp::Fault,
+    ) -> Result<(), &'static str> {
+        self.otp.lock().unwrap().arm_fault(row, fault)
+    }
+
+    /// Events for this reset epoch and the number lost to the bounded buffer.
+    pub fn drain_otp_events(&mut self) -> (Vec<crate::otp::Event>, u64) {
+        self.otp.lock().unwrap().drain_events()
+    }
+
     pub fn start_observing(
         &mut self,
         sink: impl FnMut(Event) -> bool + Send + 'static,

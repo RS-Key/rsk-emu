@@ -11,7 +11,7 @@ fn bootdis_writes_only_clear_now_and_set_next() {
     for before in 0..4 {
         for value in 0..4 {
             otp.bootdis = before;
-            otp.ctrl_write(0x160, value, 0, 0);
+            otp.ctrl_write(0x160, value, 0, 0, None);
             let now = before & 1 != 0 && value & 1 == 0;
             let next = before & 2 != 0 || value & 2 != 0;
             assert_eq!(

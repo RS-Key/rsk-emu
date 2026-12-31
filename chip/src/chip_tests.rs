@@ -697,3 +697,35 @@ fn otp_votes_ecc_and_locks_share_the_mounted_apertures() {
     assert_eq!(device.otp_rows(), rows);
     assert!(device.otp_burned().is_none());
 }
+
+#[test]
+fn watchdog_selection_controls_otp_as_a_unit() {
+    use super::restart::Retention;
+    for selected in [true, false] {
+        let mut d = chip(8);
+        let b = &mut d.emu.bus;
+        b.write32(otp::OTP_BASE + 12, 1, 0);
+        b.write32(otp::OTP_BASE + 0x128, 0, 0);
+        b.write32(otp::OTP_BASE + 0x168, 4, 0);
+        b.write32(
+            PSM_BASE + 8,
+            if selected { 0x01ff_fffe } else { 0x01ff_fffc },
+            0,
+        );
+        b.write32(WATCHDOG_BASE, 1 << 31, 0);
+        let mut n = d
+            .restart_selected_watchdog(
+                if selected {
+                    Retention::ALL
+                } else {
+                    Retention::NONE
+                },
+                b"reset",
+            )
+            .unwrap();
+        let b = &mut n.emu.bus;
+        assert_eq!(b.read32(otp::OTP_BASE + 12, 0), u32::from(!selected));
+        assert_eq!(b.read32(otp::OTP_BASE + 0x128, 0), u32::from(selected));
+        assert_eq!(b.read32(otp::OTP_BASE + 0x168, 0), 4 * u32::from(!selected));
+    }
+}
