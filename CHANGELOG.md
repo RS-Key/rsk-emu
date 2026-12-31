@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+## [0.1.3]
+
+### Picoem
+
+- The desktop and web builds use the Picoem fix for threaded bus handoff
+  when the serial observer is active.
 - Add [in-memory chip experiments](chip/EXPERIMENTS.md) for reset
   domains, A4 watchdog selection, per-core observation and interrupted
   sector repair. Mounted SHA256 now responds to reset line 17 and
@@ -12,8 +18,6 @@
 - The RP2350 OTP model exposes the BOOTDIS latch transition for a
   simulated core power down. Callers must supply the event explicitly.
   Saved device formats and ordinary restart behavior are unchanged.
-
-## [0.1.3]
 
 ### Emulator
 

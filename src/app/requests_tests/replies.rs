@@ -199,7 +199,7 @@ fn cancelled_reads_and_reset_cannot_link_a_stale_response() {
 fn private_replies_are_filtered_before_the_worker_emits_json() {
     let mut trace = Inspection::default();
     let secret = [0xde, 0xad, 0xbe, 0xef];
-    for cmd in [1, 2, 4, 6, 12, 0x41] {
+    for cmd in [1, 2, 4, 6, 12, 0x41, 0x52] {
         submit(&mut trace, 1, frame(1, CTAPHID_CBOR, &[cmd]));
         let packet = frame(1, CTAPHID_CBOR, &[0, 0xa1, 2, 0x44, 0xde, 0xad, 0xbe, 0xef]);
         let response = receive(&mut trace, 2, &packet).unwrap();
