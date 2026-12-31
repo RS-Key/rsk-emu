@@ -19,6 +19,9 @@ pub const OTP_DATA_BASE: u32 = 0x4013_0000;
 pub const OTP_DATA_MOUNT_SIZE: u32 = 0x1_0000;
 pub const ROWS: usize = 4096;
 
+const BOOTDIS_NOW: u32 = 1;
+const BOOTDIS_NEXT: u32 = 2;
+
 pub const CHIPID0_ROW: usize = 0x000;
 pub const CRIT0_ROW: usize = 0x038;
 pub const CRIT1_ROW: usize = 0x040;
@@ -147,6 +150,21 @@ impl OtpCore {
         c
     }
 
+    pub(crate) fn restore_volatile(&mut self, old: &Self, keep_locks: bool, latch: bool) {
+        if keep_locks {
+            self.sw_lock = old.sw_lock;
+        }
+        self.bootdis = old.bootdis;
+        if latch {
+            self.latch_bootdis_on_core_power_down();
+        }
+    }
+
+    /// Apply just the OTP BOOTDIS latch effect of core power down.
+    pub fn latch_bootdis_on_core_power_down(&mut self) {
+        self.bootdis = (self.bootdis & BOOTDIS_NOW) | ((self.bootdis & BOOTDIS_NEXT) >> 1);
+    }
+
     /// The OTP power-up sequence: critical flags, key validity and the
     /// page locks load from the array.
     pub fn power_up(&mut self) {
@@ -200,10 +218,9 @@ impl OtpCore {
             .push((cycle, format!("OTP: {text}")));
     }
 
-    /// Whether a Secure read of `row` is permitted.
-    fn readable(&self, row: usize) -> bool {
+    fn readable(&self, row: usize, nonsecure: bool) -> bool {
         let page = row / 64;
-        page >= 62 || self.sw_lock[page] & 3 < 2
+        page >= 62 || (self.sw_lock[page] >> if nonsecure { 2 } else { 0 }) & 3 < 2
     }
 
     fn seen(&mut self, row: usize, view: u8, cycle: u64) {
@@ -227,7 +244,7 @@ impl OtpCore {
         if view & 1 == 1 {
             let row = (off / 4) as usize;
             self.seen(row, view, ctx.cycle);
-            let v = if self.readable(row) {
+            let v = if self.readable(row, ctx.nonsecure) {
                 self.rows[row] & 0xFF_FFFF
             } else {
                 self.denied_reads += 1;
@@ -250,7 +267,7 @@ impl OtpCore {
                 break;
             }
             self.seen(row, view, ctx.cycle);
-            if !self.readable(row) {
+            if !self.readable(row, ctx.nonsecure) {
                 self.denied_reads += 1;
                 if guarded {
                     self.faults += 1;
@@ -392,7 +409,7 @@ impl OtpCore {
             0x160 => {
                 // BOOTDIS: NOW is W1C, NEXT sets.
                 let v = rmw(self.bootdis);
-                self.bootdis = (self.bootdis & !(value & 1)) | (v & 2);
+                self.bootdis = (self.bootdis & !(value & BOOTDIS_NOW)) | (v & BOOTDIS_NEXT);
             }
             o => {
                 let old = *self.other.get(&o).unwrap_or(&0);
@@ -414,7 +431,15 @@ impl MmioDevice for OtpCtrl {
         self.0.lock().unwrap().ctrl_read(offset) >> ((offset & 3) * 8)
     }
     fn write(&mut self, offset: u32, value: u32, _size: u8, alias: u32, ctx: &mut MmioCtx) {
-        let v = value << ((offset & 3) * 8);
+        let mut v = value << ((offset & 3) * 8);
+        if ctx.nonsecure {
+            // DS-3 Table 1452. No NS SBPI or debug control model.
+            if offset >= 0x100 {
+                ctx.bus_fault();
+                return;
+            }
+            v &= 0xc;
+        }
         self.0
             .lock()
             .unwrap()

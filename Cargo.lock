@@ -2845,7 +2845,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 [[package]]
 name = "picoem-common"
 version = "0.2.2"
-source = "git+https://github.com/RS-Key/picoem?rev=1db4e0388d00da6970b903e8f53cf9bc141d7936#1db4e0388d00da6970b903e8f53cf9bc141d7936"
+source = "git+https://github.com/RS-Key/picoem?rev=9fc44d8597f8f76a6054615dd3d96259bf1f0d50#9fc44d8597f8f76a6054615dd3d96259bf1f0d50"
 dependencies = [
  "libc",
  "tracing",
@@ -3150,7 +3150,7 @@ dependencies = [
 [[package]]
 name = "rp2350-emu"
 version = "0.2.6"
-source = "git+https://github.com/RS-Key/picoem?rev=1db4e0388d00da6970b903e8f53cf9bc141d7936#1db4e0388d00da6970b903e8f53cf9bc141d7936"
+source = "git+https://github.com/RS-Key/picoem?rev=9fc44d8597f8f76a6054615dd3d96259bf1f0d50#9fc44d8597f8f76a6054615dd3d96259bf1f0d50"
 dependencies = [
  "picoem-common",
  "sha2 0.10.9",

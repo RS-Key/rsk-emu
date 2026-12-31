@@ -169,7 +169,7 @@ exclude = ["web", "bundle", "third_party/winit"]
 default-members = ["."]
 
 [workspace.dependencies]
-rp2350-emu = { git = "https://github.com/RS-Key/picoem", rev = "1db4e0388d00da6970b903e8f53cf9bc141d7936" }
+rp2350-emu = { git = "https://github.com/RS-Key/picoem", rev = "9fc44d8597f8f76a6054615dd3d96259bf1f0d50" }
 rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "ff5e93ba13a028467dc8de69fd206f57fd2cf3b4" }
 rsk-devconf = { git = "https://github.com/RS-Key/RS-Key", rev = "ff5e93ba13a028467dc8de69fd206f57fd2cf3b4" }
 rsk-device = { git = "https://github.com/RS-Key/RS-Key", rev = "ff5e93ba13a028467dc8de69fd206f57fd2cf3b4" }

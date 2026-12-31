@@ -16,10 +16,11 @@ const TIME: u32 = 0x00FF_FFFF;
 const TICKS_PER_SECOND: u64 = 1_000_000;
 
 pub struct Watchdog {
-    regs: WatchdogRegs,
+    pub(crate) regs: WatchdogRegs,
     phase: u64,
     clock_hz: u32,
     pub reset_requested: bool,
+    pub forced: bool,
 }
 
 impl Watchdog {
@@ -29,6 +30,7 @@ impl Watchdog {
             phase: 0,
             clock_hz: 1,
             reset_requested: false,
+            forced: false,
         }
     }
 }
@@ -39,7 +41,10 @@ impl MmioDevice for Watchdog {
     }
 
     fn write(&mut self, offset: u32, value: u32, _size: u8, alias: u32, _ctx: &mut MmioCtx) {
-        self.reset_requested |= self.regs.write32(offset, value, alias);
+        if self.regs.write32(offset, value, alias) && !self.reset_requested {
+            self.forced = true;
+            self.reset_requested = true;
+        }
         if offset == LOAD {
             self.phase = 0;
         }

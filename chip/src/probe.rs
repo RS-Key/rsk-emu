@@ -260,7 +260,7 @@ impl Chip {
             .flash
             .tear(cycle);
         if let Some((off, bytes, description)) = pending {
-            self.emu.bus.memory.xip_write(off, &bytes);
+            self.emu.bus.write_flash(off, &bytes);
             self.flash_replaced = true;
             description
         } else {

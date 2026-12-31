@@ -14,6 +14,7 @@ use super::Regs;
 
 pub const PSM_BASE: u32 = 0x4001_8000;
 const PSM_FRCE_OFF: u32 = 0x4;
+const PSM_WDSEL: u32 = 8;
 const PSM_DONE: u32 = 0xC;
 const PSM_PROC1: u32 = 1 << 24;
 const PSM_ALL: u32 = 0x01FF_FFFF;
@@ -28,6 +29,10 @@ pub struct Psm {
 }
 
 impl Psm {
+    pub fn watchdog_selection(&self) -> u32 {
+        self.regs.read(PSM_WDSEL) & PSM_ALL
+    }
+
     pub fn new(atomics: Arc<CoreAtomics>) -> Self {
         Self {
             regs: Regs::default(),
@@ -42,14 +47,18 @@ impl MmioDevice for Psm {
     fn read(&mut self, offset: u32, _size: u8, _ctx: &mut MmioCtx) -> u32 {
         let word = match offset & !3 {
             PSM_DONE => PSM_ALL & !self.regs.read(PSM_FRCE_OFF),
-            o => self.regs.read(o),
+            o => self.regs.read(o) & PSM_ALL,
         };
         word >> ((offset & 3) * 8)
     }
 
     fn write(&mut self, offset: u32, value: u32, _size: u8, alias: u32, _ctx: &mut MmioCtx) {
         let word = offset & !3;
-        self.regs.write(word, value << ((offset & 3) * 8), alias);
+        if word == PSM_DONE {
+            return;
+        }
+        self.regs
+            .write(word, (value << ((offset & 3) * 8)) & PSM_ALL, alias);
         if word == PSM_FRCE_OFF {
             let off = self.regs.read(PSM_FRCE_OFF) & PSM_PROC1 != 0;
             if off != self.core1_off {
