@@ -201,6 +201,38 @@ fn owner_delivers_stop_to_a_slow_pipe_reader() {
 mod usbip;
 
 #[test]
+fn custom_image_accepts_an_expected_usb_pair_but_no_descriptor_overrides() {
+    let app = Labless::new();
+    let check = |usb: &str, reason: &str| {
+        fs::write(
+            app.0.path().join("key.toml"),
+            format!("version = 1\n[usb]\n{usb}\n"),
+        )
+        .unwrap();
+        app.fails(
+            &[
+                "build",
+                "--backend",
+                "picoem",
+                "--profile",
+                "key.toml",
+                "--image",
+                "bad.elf",
+            ],
+            reason,
+        );
+    };
+    fs::write(app.0.path().join("bad.elf"), b"plain text").unwrap();
+    let pair = "vid=0x349e\npid=0x0010";
+    check(pair, "invalid firmware ELF");
+    check("vid=0x349e", "both usb.vid and usb.pid");
+    for field in ["manufacturer='x'", "product='x'", "interfaces=['fido']"] {
+        check(&format!("{pair}\n{field}"), "custom ELF");
+    }
+    check("vidpid='Yubikey5'", "custom ELF");
+}
+
+#[test]
 #[ignore = "requires a combined RP2350 firmware ELF"]
 fn picoem_bootsel_replaces_the_device_on_the_same_export() {
     use std::io::{Read, Write};
@@ -279,6 +311,26 @@ fn picoem_bootsel_replaces_the_device_on_the_same_export() {
 
     let image = image.canonicalize().unwrap();
     let elf = image.to_str().unwrap();
+    fs::write(
+        app.0.path().join("other.toml"),
+        "version=1\n[usb]\nvid=0x349e\npid=0x0010",
+    )
+    .unwrap();
+    app.fails(
+        &[
+            "start",
+            "--name",
+            "one",
+            "--backend",
+            "picoem",
+            "--export-only",
+            "--image",
+            elf,
+            "--profile",
+            "other.toml",
+        ],
+        "USB export identity mismatch",
+    );
     app.ok(&["create", "saved", "--backend", "picoem", "--image", elf]);
     let mut changed = fs::read(&image).unwrap();
     changed.push(0);

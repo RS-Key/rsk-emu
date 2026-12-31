@@ -21,6 +21,11 @@
 
 ### Emulator
 
+- When loading a custom Picoem ELF over USB/IP, set `usb.vid` and
+  `usb.pid` in the profile to match the board. The emulator checks
+  the pair against the firmware without writing it to the key.
+  This supports the Token2 Pico image in RS-Key 0.5.3.
+
 - Native button keys started with `--auto` now reject a CTAP reset
   more than ten seconds after startup. A timer used to count as a
   person reading a confirmation.
