@@ -40,9 +40,16 @@ for mode in destroy disconnect; do
     export DISPLAY
     openbox >"$mode.openbox" 2>&1 &
     wm=$!
+    # Starting the GUI while Openbox takes over the display can leave its window unmapped.
+    if ! timeout 10 bash -c 'until xdotool get_desktop >/dev/null 2>&1; do sleep .1; done'; then
+        echo "$mode: Openbox did not publish the current desktop" >&2
+        cat "$mode.xvfb" "$mode.openbox" >&2
+        exit 1
+    fi
     "$app" >"$mode.gui" 2>&1 &
     gui=$!
     if ! window=$(timeout 30 xdotool search --sync --onlyvisible --all --pid "$gui" --name "RS-Key Emulator" | head -1); then
+        echo "$mode: no visible emulator window for PID $gui" >&2
         cat "$mode.xvfb" "$mode.openbox" "$mode.gui" >&2
         exit 1
     fi
