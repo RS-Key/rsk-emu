@@ -127,6 +127,13 @@ def test_pair(tmp_path, monkeypatch, event, job, runner):
             assert "hit" not in probe()
             assert not Path("target/rsk-emu/images").exists()
         damaged = None
+    current = api["actions/runs/11"]
+    current.update(status="completed", conclusion="failure")
+    assert "hit" not in probe()
+    current.update(status="pending" if event == PR else "queued", conclusion=None)
+    run.update(status="pending", conclusion=None)
+    assert "hit" not in probe()
+    run.update(OK)
     assert probe().get("hit") == "true"
     assert "/actions/runs/10/job/" in Path("summary").read_text()
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")

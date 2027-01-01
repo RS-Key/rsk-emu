@@ -110,12 +110,15 @@ def restore(run_id, runner, digest):
         folder.rename(IMAGES)
 
 
-def verify_run(run, event, head, workflow):
+def verify_run(run, event, head, workflow, *, current=False):
     require(run["repository"]["id"] == run["head_repository"]["id"] == ID)
     require(run["path"] == ".github/workflows/check.yml" and run["workflow_id"] == workflow)
     require(run["head_sha"] == head and run["head_branch"] == "dev" and run["event"] == event)
     require(run["run_attempt"] == 1 and type(run["id"]) is int)
-    require((run["status"], run["conclusion"]) in (("completed", "success"), ("in_progress", None)))
+    # A running job can belong to a pending workflow while other cells
+    # are waiting on concurrency. Only the consumer gets that exception.
+    active = ("in_progress", "pending", "queued") if current else ("in_progress",)
+    require(successful(run) or (run["status"] in active and run["conclusion"] is None))
 
 
 def successful(row):
@@ -128,7 +131,7 @@ def source(env, event, identity, job, runner, key):
     here = int(env["GITHUB_RUN_ID"])
     current = api(f"actions/runs/{here}")
     require(current["id"] == here and type(current["workflow_id"]) is int)
-    verify_run(current, env["GITHUB_EVENT_NAME"], head, current["workflow_id"])
+    verify_run(current, env["GITHUB_EVENT_NAME"], head, current["workflow_id"], current=True)
     page = api(f"actions/workflows/check.yml/runs?event={other}&head_sha={head}&branch=dev")
     require(page["total_count"] == 1)
     run, = page["workflow_runs"]
