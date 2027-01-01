@@ -2,6 +2,7 @@
 # Copyright (C) 2026 RS-Key contributors
 """Verify the entry point, including failures at the Actions and artifact boundaries."""
 
+from copy import deepcopy
 import hashlib
 import importlib.util
 import json
@@ -108,13 +109,15 @@ def test_pair(tmp_path, monkeypatch, event, job, runner):
     jobs = [dict(OK, name=job if job == "local" else f"{job} ({label})", labels=[label], head_sha=HEAD,
                  id=i + 90, run_id=10, run_attempt=1, steps=steps) for i, label in enumerate(variants)]
     api["actions/runs/10/attempts/1/jobs?per_page=100"] = {"jobs": jobs, "total_count": len(jobs)}
+    # GitHub keeps the other marker as a skipped step, sometimes with the literal expression.
+    steps.insert(0, dict(status="completed", conclusion="skipped", name="CI source ${{ github.sha }}", number=0))
     page.update(workflow_runs=[run], total_count=1)
     for obj, field, wrong in [
         (run, "status", "in_progress"), (run, "head_branch", "fork"),
         (run, "conclusion", "cancelled"), (run, "event", event), (run, "run_attempt", 2),
         (run, "head_repository", {"id": 9}), (run, "workflow_id", 9),
         (commit["tree"], "sha", "f" * 40), (live["base"], "sha", "e" * 40),
-        (steps[0], "conclusion", "skipped"), (steps[-1], "name", marker + "x"),
+        (steps[1], "conclusion", "skipped"), (steps[-1], "name", marker + "x"),
         (next(j for j in jobs if j["labels"] == [runner]), "status", "queued"),
         (jobs[0], "conclusion", "failure"), (jobs[0], "name", "missing"),
     ]:
@@ -146,8 +149,67 @@ def test_pair(tmp_path, monkeypatch, event, job, runner):
     row.update(OK)
     if event == "push":
         run.update(OK)
-    assert probe().get("hit") == "true"
+    receipt = probe()
+    assert receipt.get("hit") == "true"
     assert "/actions/runs/10/job/" in Path("summary").read_text()
+    if job == "board":
+        ci.IMAGES.rename("target/first")
+    if event == PR:
+        assert receipt["source"] == f"{miss['key']} 10"
+        pr = dict(run, id=11, event=PR, **OK)
+        run.update(OK)
+        copies = deepcopy(jobs)
+        for copy in copies:
+            copy.update(run_id=11, id=copy["id"] + 100)
+            copy["steps"][0]["name"] = "CI evidence ${{ github.sha }}"
+            for step in copy["steps"][:-1]:
+                if step["name"] != "Build and verify the installed emulator":
+                    step["conclusion"] = "skipped"
+            copy["steps"][-1]["name"] = f"CI source {MERGE} {receipt['source']}"
+        api["actions/runs/11"] = pr
+        api["actions/runs/11/attempts/1/jobs?per_page=100"] = {"jobs": copies, "total_count": len(copies)}
+        assert WORKFLOW.count("CI source ${{ github.sha }} ${{ steps.pair.outputs.source }}") == 3
+    else:
+        pr = run
+    pages = {PR: {"workflow_runs": [pr], "total_count": 1}, "push": page}
+
+    def github(path):
+        if path.startswith("actions/workflows/"):
+            return pages[path.split("event=")[1].split("&")[0]]
+        return api[path]
+
+    monkeypatch.setattr(ci, "api", github)
+    sha = "e" * 40
+    live.update(state="closed", merged=True, merge_commit_sha=sha)
+    api[f"commits/{sha}/pulls"] = [live]
+    api[f"git/commits/{sha}"] = dict(deepcopy(commit), sha=sha)
+    api["actions/runs/12"] = dict(run, id=12, event="push", head_sha=sha, head_branch="main",
+                                   status="in_progress", conclusion=None)
+    payload.update(before=BASE, after=sha)
+    Path("event").write_text(json.dumps(payload))
+    for k, v in dict(GITHUB_RUN_ID="12", GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main",
+                     GITHUB_WORKFLOW_SHA=sha, GITHUB_SHA=sha).items():
+        monkeypatch.setenv(k, v)
+    for obj, field, wrong in [
+        (pr, "conclusion", "failure"), (pr, "run_attempt", 2), (pr, "pull_requests", [{"number": 10}]),
+        (run, "conclusion", "cancelled"), (commit["tree"], "sha", "0" * 40),
+        (api[f"git/commits/{sha}"], "parents", list(reversed(commit["parents"]))),
+        (steps[1], "conclusion", "skipped"), (live, "merged", False),
+    ]:
+        original, obj[field] = obj[field], wrong
+        assert "hit" not in probe() and not ci.IMAGES.exists(), field
+        obj[field] = original
+    if event == PR:
+        target = next(j for j in copies if j["labels"] == [runner])["steps"][-1]
+        target["name"] += "0"
+        assert "hit" not in probe()
+        target["name"] = target["name"][:-1]
+    if job == "board":
+        damaged = "display.elf"
+        assert not probe() and not ci.IMAGES.exists()
+        damaged = None
+    result = probe()
+    assert result == {"hit": "true"} and "/actions/runs/10/job/" in Path("summary").read_text()
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
     assert not probe()
     monkeypatch.setattr(ci, "command", lambda *args: (_ for _ in ()).throw(subprocess.TimeoutExpired("gh", 5)))

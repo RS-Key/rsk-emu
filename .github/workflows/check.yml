@@ -50,7 +50,7 @@ jobs:
         run: |
           python3 -m venv target/pytest
           target/pytest/bin/pip install --only-binary=:all: --report target/pytest.json pytest
-      - name: Check the paired dev and PR job
+      - name: Check the dev, PR or merge inputs
         id: pair
         env:
           GH_TOKEN: ${{ github.token }}
@@ -84,6 +84,9 @@ jobs:
       - name: CI evidence ${{ github.sha }} ${{ steps.pair.outputs.key }}
         if: steps.pair.outputs.key != ''
         run: echo "Verified shared tests"
+      - name: CI source ${{ github.sha }} ${{ steps.pair.outputs.source }}
+        if: steps.pair.outputs.source != ''
+        run: echo "Verified the original dev job"
 
   local:
     permissions:
@@ -107,7 +110,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libudev-dev libpcsclite-dev
           rustup toolchain install 1.99.1 --profile minimal
-      - name: Check the paired dev and PR job
+      - name: Check the dev, PR or merge inputs
         id: pair
         working-directory: rsk-emu
         env:
@@ -133,6 +136,9 @@ jobs:
       - name: CI evidence ${{ github.sha }} ${{ steps.pair.outputs.key }}
         if: steps.pair.outputs.key != ''
         run: echo "Verified shared tests"
+      - name: CI source ${{ github.sha }} ${{ steps.pair.outputs.source }}
+        if: steps.pair.outputs.source != ''
+        run: echo "Verified the original dev job"
 
   board:
     permissions:
@@ -167,7 +173,7 @@ jobs:
             sudo apt-get install -y libudev-dev libpcsclite-dev
           fi
           rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
-      - name: Check the paired dev and PR job
+      - name: Check the dev, PR or merge inputs
         id: pair
         env:
           GH_TOKEN: ${{ github.token }}
@@ -301,6 +307,9 @@ jobs:
       - name: CI evidence ${{ github.sha }} ${{ steps.pair.outputs.key }} ${{ steps.images.outputs.digest }}
         if: steps.pair.outputs.key != ''
         run: echo "Verified shared tests"
+      - name: CI source ${{ github.sha }} ${{ steps.pair.outputs.source }}
+        if: steps.pair.outputs.source != ''
+        run: echo "Verified the original dev job"
 
   package-version:
     if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
