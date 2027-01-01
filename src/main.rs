@@ -386,8 +386,10 @@ fn raw(mut args: std::iter::Peekable<impl Iterator<Item = String>>) {
     {
         println!("!{}", native_info::identity());
     }
-    let (jobs_tx, jobs_rx) = device::job_queue();
     let signals = Arc::new(Signals::default());
+    let boot = device::mount(&cfg, &signals)
+        .unwrap_or_else(|e| die(&format!("cannot mount the flash image: {e}")));
+    let (jobs_tx, jobs_rx) = device::job_queue();
 
     // The terminal is the only input the prompt has, so it is read once, here,
     // and handed to the device thread — two readers of stdin would race for the
@@ -491,6 +493,7 @@ fn raw(mut args: std::iter::Peekable<impl Iterator<Item = String>>) {
 
     device::run(
         cfg,
+        boot,
         jobs_rx,
         signals,
         lines,

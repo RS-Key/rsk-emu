@@ -159,9 +159,13 @@ fn copy_out(body: &[u8], out: &mut [u8]) -> usize {
 
 /// The FIDO interface's half: it runs no applet, it queues one — the same split
 /// the firmware has between its transport executor and its worker.
-struct HidJobs(Jobs);
+struct HidJobs(Jobs, Arc<Signals>);
 
 impl MsgHandler for HidJobs {
+    fn firmware_version(&self) -> [u8; 3] {
+        self.1.firmware_version()
+    }
+
     fn session_epoch() -> u32 {
         crate::usbip_driver::epoch()
     }
@@ -483,7 +487,7 @@ pub fn serve(
         (atr, display),
     );
     let mut usb = builder.build();
-    let ctap_jobs = jobs.clone();
+    let ctap_jobs = HidJobs(jobs.clone(), signals.clone());
     let ctap_task = async move {
         let Some(fido) = fido else {
             return std::future::pending::<()>().await;
@@ -492,7 +496,7 @@ pub fn serve(
         let mut ctap = CtapHid::new(
             reader,
             writer,
-            HidJobs(ctap_jobs),
+            ctap_jobs,
             up_pending,
             request_cancel,
             Box::leak(Box::new(rsk_usb::ctaphid::Buffers::new())),

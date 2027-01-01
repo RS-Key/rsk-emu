@@ -26,6 +26,10 @@
 
 ### Emulator
 
+- Native reads the reported firmware version from each key at startup,
+  on a virtual replug and on a warm reboot. CTAPHID, USB/IP and the
+  applets share that version. Diagnostics retain the firmware release.
+
 - Add a [portable agent skill](skills/rsk-emu/SKILL.md) for running
   isolated virtual keys and diagnosing device connections.
 
