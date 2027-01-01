@@ -11,6 +11,16 @@ env:
 
 jobs:
   host:
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    concurrency: >-
+      pair-host-${{ matrix.runner }}-${{ github.repository_id == '1514239304' && github.run_attempt == 1 &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/dev' && !github.event.forced) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.head_ref == 'dev' && github.base_ref == 'main' && github.event.action != 'reopened')) &&
+      (github.event.pull_request.head.sha || github.sha) || github.run_id }}
     strategy:
       fail-fast: false
       matrix:
@@ -19,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - if: runner.os == 'Linux'
         run: |
@@ -26,45 +37,88 @@ jobs:
           sudo apt-get install -y pkg-config libudev-dev libpcsclite-dev xvfb openbox xdotool \
             libgl1-mesa-dri libgl1 libegl1 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
       - run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy
-      - run: cargo fmt --all --check
-      - run: cargo fmt --manifest-path bundle/Cargo.toml --check
       - run: cargo build --release --locked
       - if: runner.os == 'Linux'
         run: bash scripts/check_x11.sh
-      - run: cargo check --locked -p rsk-native --features strict-up
       - if: runner.os == 'Windows'
+        shell: bash
         run: |
           rustup target add aarch64-pc-windows-msvc
           cargo check --locked --tests --features windows-launcher --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
           cargo build --locked --release --features windows-launcher --bin rsk-emu-gui
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo clippy --locked --manifest-path bundle/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --workspace --locked
-      - run: cargo test --manifest-path bundle/Cargo.toml --locked
-      - run: python scripts/check_sources.py
       - if: runner.os == 'Linux'
         run: |
           python3 -m venv target/pytest
-          target/pytest/bin/pip install pytest
+          target/pytest/bin/pip install --only-binary=:all: --report target/pytest.json pytest
+      - name: Check the paired dev and PR job
+        id: pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ matrix.runner }}
+        run: python -I -S scripts/ci_pair.py
+      - name: Test workspace and builder
+        shell: bash
+        if: steps.pair.outputs.hit != 'true'
+        env:
+          RSK_SOURCE_REVISION: ${{ steps.pair.outputs.head || github.sha }}
+        run: |
+          cargo fmt --all --check
+          cargo fmt --manifest-path bundle/Cargo.toml --check
+          cargo check --locked -p rsk-native --features strict-up
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path bundle/Cargo.toml --all-targets -- -D warnings
+          cargo test --workspace --locked
+          cargo test --manifest-path bundle/Cargo.toml --locked
+          python scripts/check_sources.py
+      - name: Test Linux features
+        if: runner.os == 'Linux' && steps.pair.outputs.hit != 'true'
+        env:
+          RSK_SOURCE_REVISION: ${{ steps.pair.outputs.head || github.sha }}
+        run: |
           target/pytest/bin/python -m pytest -q tests
           RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
           cargo clippy --locked --all-targets --features fido-conformance -- -D warnings
           cargo test --locked --features security-trace
           cargo test --locked --features fido-conformance
           cargo clippy --locked --all-targets --features largeblob-ext -- -D warnings
+      - name: CI evidence ${{ github.sha }} ${{ steps.pair.outputs.key }}
+        if: steps.pair.outputs.key != ''
+        run: echo "Verified shared tests"
 
   local:
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    concurrency: >-
+      pair-local-local-${{ github.repository_id == '1514239304' && github.run_attempt == 1 &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/dev' && !github.event.forced) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.head_ref == 'dev' && github.base_ref == 'main' && github.event.action != 'reopened')) &&
+      (github.event.pull_request.head.sha || github.sha) || github.run_id }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: rsk-emu
+          fetch-depth: 2
           persist-credentials: false
       - run: |
           sudo apt-get update
           sudo apt-get install -y libudev-dev libpcsclite-dev
           rustup toolchain install 1.99.1 --profile minimal
-      - working-directory: rsk-emu
+      - name: Check the paired dev and PR job
+        id: pair
+        working-directory: rsk-emu
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM: ubuntu-24.04
+        run: python -I -S scripts/ci_pair.py
+      - name: Test local firmware and restore pinned sources
+        if: steps.pair.outputs.hit != 'true'
+        working-directory: rsk-emu
+        env:
+          RSK_SOURCE_REVISION: ${{ steps.pair.outputs.head || github.sha }}
         run: |
           cargo build --locked --release
           cp -R "$(python3 packaging/firmware.py)" ../RS-Key
@@ -76,8 +130,21 @@ jobs:
           target/release/rsk-emu build --source ../RS-Key --backend native --offline --cache "$RUNNER_TEMP/devices"
           cargo build --release --locked
           git diff --exit-code -- Cargo.lock web/Cargo.lock
+      - name: CI evidence ${{ github.sha }} ${{ steps.pair.outputs.key }}
+        if: steps.pair.outputs.key != ''
+        run: echo "Verified shared tests"
 
   board:
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    concurrency: >-
+      pair-board-${{ matrix.runner }}-${{ github.repository_id == '1514239304' && github.run_attempt == 1 &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/dev' && !github.event.forced) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.head_ref == 'dev' && github.base_ref == 'main' && github.event.action != 'reopened')) &&
+      (github.event.pull_request.head.sha || github.sha) || github.run_id }}
     strategy:
       fail-fast: false
       matrix:
@@ -87,20 +154,35 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
-      - name: Build and verify board images
+      - name: Install board tools
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
             sudo apt-get update
             sudo apt-get install -y libudev-dev libpcsclite-dev
           fi
           rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+      - name: Check the paired dev and PR job
+        id: pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ matrix.runner }}
+        run: python -I -S scripts/ci_pair.py
+      - name: Build the pinned board images
+        if: steps.pair.outputs.hit != 'true'
+        id: images
+        run: |
           src=$(python3 packaging/firmware.py)
           nix develop "$src" --no-write-lock-file -c cargo emu images
+          echo "digest=$(python3 -I -S scripts/ci_pair.py --digest)" >> "$GITHUB_OUTPUT"
+      - name: Build and verify the installed emulator
+        run: |
+          src=$(python3 packaging/firmware.py)
           nix develop "$src" --no-write-lock-file -c picotool uf2 convert -t elf target/rsk-emu/images/display.elf target/display.uf2
           cargo emu host
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
@@ -157,7 +239,7 @@ jobs:
             cargo audit --file web/Cargo.lock
           '
       - name: Test the page and boot an actual UF2
-        if: matrix.runner == 'ubuntu-24.04'
+        if: matrix.runner == 'ubuntu-24.04' && steps.pair.outputs.hit != 'true'
         run: |
           cargo fmt --manifest-path web/Cargo.toml --check
           cargo clippy --locked --manifest-path web/Cargo.toml --all-targets -- -D warnings
@@ -171,14 +253,14 @@ jobs:
           PATH="$binaryen/bin:$PATH" cargo emu web
           node web/test/boot.mjs target/web target/display.uf2
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: matrix.runner == 'ubuntu-24.04'
+        if: matrix.runner == 'ubuntu-24.04' && steps.pair.outputs.hit != 'true'
         with:
           repository: RS-Key/demo
           ref: 15baebb512f1c4b4d4222be618eb0da5cc0f9f2f
           path: target/playground
           persist-credentials: false
       - name: Check Playground bindings, CTAP trace, PRF and largeBlob
-        if: matrix.runner == 'ubuntu-24.04'
+        if: matrix.runner == 'ubuntu-24.04' && steps.pair.outputs.hit != 'true'
         run: |
           cp target/web/{rsk_emu.js,rsk_emu_bg.wasm,bootrom.bin} target/playground/src/wasm/
           (
@@ -190,8 +272,13 @@ jobs:
           )
           node web/test/boot.mjs target/web target/display.uf2 target/playground
       - name: Compare USB descriptors with local firmware changes and after rollback
-        if: matrix.runner == 'ubuntu-24.04'
+        if: matrix.runner == 'ubuntu-24.04' && steps.pair.outputs.hit != 'true'
+        env:
+          HEAD_SHA: ${{ steps.pair.outputs.head }}
         run: |
+          if [[ -n "$HEAD_SHA" && "$HEAD_SHA" != "$GITHUB_SHA" ]]; then
+            RSK_SOURCE_REVISION="$HEAD_SHA" cargo emu host
+          fi
           src=$(python3 packaging/firmware.py)
           # The installed launcher needs Ubuntu's PC/SC library. Only the local build uses Nix's.
           launcher="$RUNNER_TEMP/installed-rsk-emu"
@@ -202,6 +289,18 @@ jobs:
           SH
           chmod +x "$launcher"
           nix develop "$src" --no-write-lock-file -c python3 scripts/check_local.py "$src" --binary "$launcher"
+
+      - name: Save verified board images
+        if: steps.pair.outputs.key != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: boards-${{ matrix.runner }}-1
+          path: target/rsk-emu/images
+          if-no-files-found: error
+          retention-days: 1
+      - name: CI evidence ${{ github.sha }} ${{ steps.pair.outputs.key }} ${{ steps.images.outputs.digest }}
+        if: steps.pair.outputs.key != ''
+        run: echo "Verified shared tests"
 
   package-version:
     if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
