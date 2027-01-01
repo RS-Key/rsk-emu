@@ -67,6 +67,7 @@ def test_pair(tmp_path, monkeypatch, event, job, runner):
            "actions/runs/11": dict(run, id=11, event=event), "actions/runs/10": run}
     monkeypatch.setattr(ci, "api", lambda path: page if path.startswith("actions/workflows/") else api[path])
     damaged = None
+    changed = None
 
     def command(*args):
         if args[:2] == ("git", "rev-parse"):
@@ -79,7 +80,7 @@ def test_pair(tmp_path, monkeypatch, event, job, runner):
             (folder / "inputs.json").write_bytes(b"bad" if damaged == "inputs.json" else b"trusted")
             for name in ("button.elf", "display.elf"):
                 (folder / name).write_bytes(b"bad" if damaged == name else b"image")
-        return "tool 1"
+        return "tool 2" if args[0] == changed else "tool 1"
 
     monkeypatch.setattr(ci, "command", command)
     Path("target").mkdir()
@@ -114,6 +115,7 @@ def test_pair(tmp_path, monkeypatch, event, job, runner):
         (run, "head_repository", {"id": 9}), (run, "workflow_id", 9),
         (commit["tree"], "sha", "f" * 40), (live["base"], "sha", "e" * 40),
         (steps[0], "conclusion", "skipped"), (steps[-1], "name", marker + "x"),
+        (next(j for j in jobs if j["labels"] == [runner]), "status", "queued"),
         (jobs[0], "conclusion", "failure"), (jobs[0], "name", "missing"),
     ]:
         original, obj[field] = obj[field], wrong
@@ -122,6 +124,10 @@ def test_pair(tmp_path, monkeypatch, event, job, runner):
     monkeypatch.setenv("ImageVersion", "456")
     assert "hit" not in probe()
     monkeypatch.setenv("ImageVersion", "123")
+    if runner.startswith("ubuntu"):
+        for changed in ("uname", "dpkg-query"):
+            assert "hit" not in probe()
+        changed = None
     if job == "board":
         for damaged in ("inputs.json", "button.elf", "display.elf"):
             assert "hit" not in probe()
@@ -133,7 +139,13 @@ def test_pair(tmp_path, monkeypatch, event, job, runner):
     current.update(status="pending" if event == PR else "queued", conclusion=None)
     run.update(status="pending", conclusion=None)
     assert "hit" not in probe()
-    run.update(OK)
+    run.update(status="queued", conclusion=None)
+    row = next(j for j in jobs if j["labels"] == [runner])
+    row.update(status="queued", conclusion=None)
+    assert "hit" not in probe()
+    row.update(OK)
+    if event == "push":
+        run.update(OK)
     assert probe().get("hit") == "true"
     assert "/actions/runs/10/job/" in Path("summary").read_text()
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")

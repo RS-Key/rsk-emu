@@ -77,18 +77,19 @@ def candidate(env, event):
 
 def fingerprint(env, job, runner, identity):
     require(runner in PLATFORMS[job] and env["RUNNER_ENVIRONMENT"] == "github-hosted")
-    inputs = [env[k] for k in ("RUNNER_OS", "RUNNER_ARCH", "ImageOS", "ImageVersion")]
-    inputs.extend([command("rustc", "-vV"), command("cargo", "-V"), sys.version])
+    inputs = {k: env[k] for k in ("RUNNER_OS", "RUNNER_ARCH", "ImageOS", "ImageVersion")}
+    inputs.update(rustc=command("rustc", "-vV"), cargo=command("cargo", "-V"), python=sys.version)
     if runner.startswith("ubuntu"):
-        inputs.extend([command("uname", "-r"), command("dpkg-query", "-W")])
+        inputs.update(kernel=command("uname", "-r"), packages=command("dpkg-query", "-W"))
         if job == "host":
             report = json.loads(Path("target/pytest.json").read_text())
             hashes = sorted(item["download_info"]["archive_info"]["hashes"]["sha256"] for item in report["install"])
             require(all(re.fullmatch("[a-f0-9]{64}", digest) for digest in hashes))
-            inputs.append(json.dumps(hashes))
+            inputs["wheels"] = json.dumps(hashes)
     if job == "board":
-        inputs.extend([command("nix", "--version"), command("node", "--version"), command("npm", "--version")])
-    require(all(inputs))
+        inputs.update({tool: command(tool, "--version") for tool in ("nix", "node", "npm")})
+    require(all(inputs.values()))
+    print("CI inputs", *(f"{name}={hashlib.sha256(value.encode()).hexdigest()[:12]}" for name, value in inputs.items()))
     return hashlib.sha256(json.dumps([identity, job, runner, inputs]).encode()).hexdigest()
 
 
@@ -115,9 +116,9 @@ def verify_run(run, event, head, workflow, *, current=False):
     require(run["path"] == ".github/workflows/check.yml" and run["workflow_id"] == workflow)
     require(run["head_sha"] == head and run["head_branch"] == "dev" and run["event"] == event)
     require(run["run_attempt"] == 1 and type(run["id"]) is int)
-    # A running job can belong to a pending workflow while other cells
-    # are waiting on concurrency. Only the consumer gets that exception.
-    active = ("in_progress", "pending", "queued") if current else ("in_progress",)
+    # The workflow can still be queued behind a different platform.
+    # source() independently requires a completed successful job and steps.
+    active = ("in_progress", "pending", "queued") if current else ("in_progress", "queued")
     require(successful(run) or (run["status"] in active and run["conclusion"] is None))
 
 
