@@ -240,6 +240,10 @@ fn main() -> Result<()> {
             || opts == ["local", "web"],
         "usage: cargo emu [doctor|images|host|web|local [web]]"
     );
+    let is_web = opts == ["web"];
+    if is_web {
+        web::check_tools()?;
+    }
     let rust = capture(Command::new("rustc").arg("-vV"))?;
     let host = rust
         .lines()
@@ -251,7 +255,6 @@ fn main() -> Result<()> {
     if opts == ["local", "web"] {
         return local(true, web::TARGET);
     }
-    let is_web = opts == ["web"];
     let inputs = if is_web {
         sources(web::TARGET, "web/Cargo.toml")?
     } else {

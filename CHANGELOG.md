@@ -26,6 +26,10 @@
 
 ### Emulator
 
+- `cargo emu web` checks for the pinned wasm-bindgen CLI and Binaryen
+  before compiling. If a tool is missing, the error names it and gives
+  installation instructions. Missing assets now include the file path.
+
 - Native reads the reported firmware version from each key at startup,
   on a virtual replug and on a warm reboot. CTAPHID, USB/IP and the
   applets share that version. Diagnostics retain the firmware release.
