@@ -5,8 +5,8 @@
 
 First run the [driver-free check](../SKILL.md). Use one engine, board
 and disposable key at a time. An export without a consumer tests startup.
-Testing a browser, the system's PC/SC stack or picotool requires an
-importer. For an external VM follow the [guest guide](https://docs.rskey.dev/emulator/external-usb.html).
+Testing a browser through the system passkey dialog, PC/SC or picotool
+requires an importer. For the built-in client, use [Requests](requests.md). For an external VM follow the [guest guide](https://docs.rskey.dev/emulator/external-usb.html).
 Keep physical devices and unrelated sign-in prompts out of this test.
 
 ## Separate host setup from device startup

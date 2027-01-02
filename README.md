@@ -8,7 +8,7 @@ USB security key on Linux, macOS or Windows. Register a passkey, refuse a
 sign-in, then try again with the same key. You can press the button in the
 desktop app or let a test answer the request.
 
-**[Try the demo](https://demo.rskey.dev/)** · [Build](#building-from-source) · [Set up USB](#get-started) · [Run existing tests](https://docs.rskey.dev/emulator/existing-tests.html) · [SDKs](https://docs.rskey.dev/emulator/sdk.html) · [Manual](https://docs.rskey.dev/emulator/overview.html)
+**[Run in browser](https://emu.rskey.dev/)** · [Build](#building-from-source) · [Set up USB](#get-started) · [Run existing tests](https://docs.rskey.dev/emulator/existing-tests.html) · [SDKs](https://docs.rskey.dev/emulator/sdk.html) · [Manual](https://docs.rskey.dev/emulator/overview.html)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/emulator/focus-button-dark.webp">
@@ -21,10 +21,12 @@ desktop app or let a test answer the request.
 
 ## Get started
 
-Open the [WebAuthn Playground](https://demo.rskey.dev/) and select the
-virtual touchscreen. Choose **Create passkey**, then **Authenticate**.
-You can also [load your own display firmware](https://docs.rskey.dev/emulator/web.html) from
-a UF2 file. In both cases only the test page can use the virtual key.
+Open the [browser emulator](https://emu.rskey.dev/) and select
+**Requests → WebAuthn** to create a test passkey and sign in.
+The board runs in this tab. Choose **New key** to try a button
+board or [load your own UF2](https://docs.rskey.dev/emulator/web.html).
+The [WebAuthn Playground](https://demo.rskey.dev/) also lets you
+compare a virtual touchscreen with a system authenticator.
 
 For **your own application**, [build the desktop app](#building-from-source)
 and set up USB/IP on the same machine. The USB/IP client connects over

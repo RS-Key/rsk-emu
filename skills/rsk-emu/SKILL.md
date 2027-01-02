@@ -1,6 +1,6 @@
 ---
 name: rsk-emu
-description: Run, build and diagnose RS-Key Emulator (rsk-emu) virtual USB security keys. Use for Native or Picoem on the button and touchscreen boards, FIDO2 or WebAuthn, CCID and PC/SC, USB/IP, virtual BOOTSEL, custom firmware ELF images, the Control API, CLI automation, desktop problems and regression tests.
+description: Run, build and diagnose RS-Key Emulator (rsk-emu) virtual USB security keys. Use for Native or Picoem on the button and touchscreen boards, FIDO2 or WebAuthn, CCID and PC/SC, USB/IP, virtual BOOTSEL, custom firmware ELF images, the Control API, CLI automation, the browser emulator, Requests, desktop problems and regression tests.
 ---
 
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
@@ -19,6 +19,7 @@ PINs and device identifiers private.
 | --- | --- |
 | Install a package, choose a board, build the executable or compare a local firmware checkout | [Setup and sources](references/setup.md) |
 | Use the CLI or desktop, keep a key across runs, take a snapshot, handle a prompt or stop a session | [Sessions and input](references/sessions.md) |
+| Try a browser board, build the WASM site or send WebAuthn, CTAP2 or APDU traffic in Requests | [Requests and the browser](references/requests.md) |
 | Diagnose startup, USB/IP, WebAuthn, a missing reader or picotool in BOOTSEL | [Device diagnostics](references/devices.md) |
 | Drive the Control API, collect a minimal trace or choose regression tests | [Automation and evidence](references/automation.md) |
 
@@ -28,7 +29,7 @@ a BOOT button and `display` for touch. Reproduce the reported combination
 before comparing another one. Keep the firmware source, features and input
 policy fixed when comparing engines.
 
-## First check without a USB driver
+## First desktop check without a USB driver
 
 Use a fresh shell. Select exactly one block. If the temporary path cannot
 be created or set, stop. On Windows let the emulator create the library
