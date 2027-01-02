@@ -41,8 +41,20 @@ wasm-bindgen-futures = "0.4"
 # Event inspection uses the same bounded packet decoder on each platform.
 anyhow = "1"
 base64 = "0.22"
+# Requests verifies the original signed bytes locally. Reuse the pinned
+# curve implementations, URL parser and raw deflate codec in the lockfile.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p521 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+k256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+cx448 = { version = "=0.2.0", default-features = false, features = ["zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+url = "2"
+# Decode the leaf SPKI separately from evaluating certificate trust.
+der = { version = "0.8", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 web-time = "1"
-web-sys = { version = "0.3", features = ["HtmlCanvasElement", "MediaQueryList", "Window"] }
+web-sys = { version = "0.3", features = ["Crypto", "HtmlCanvasElement", "MediaQueryList", "Window"] }
 rsk-led = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 rsk-ui = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 

@@ -5,8 +5,11 @@
 //! behind it is ordinary Rust, tested on the host.
 
 mod archive;
+#[path = "../../src/app/card_wire.rs"]
+mod card_wire;
+mod direct;
 pub use archive::preview;
-mod ctap;
+pub mod ctap;
 mod finger;
 
 // A UF2 carries the chip family, not a board ID. Reject a mismatch before
@@ -462,6 +465,18 @@ impl Board {
     pub fn start(&mut self, call: Call, scalar: &[u8]) -> Result<(), String> {
         let scalar = scalar.try_into().map_err(|_| "a scalar is 32 bytes")?;
         self.0.start(call.0, scalar)
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn bcd_device(&mut self) -> Option<u16> {
+        self.0.host().direct.bcd
+    }
+
+    pub fn exchange(&mut self, apdu: bool, data: &[u8]) -> Result<(), String> {
+        self.0.exchange(apdu, data)
+    }
+    pub fn response(&mut self) -> Result<Option<Vec<u8>>, String> {
+        self.0.host().direct.result.take().transpose()
     }
 
     pub fn cancel(&mut self) {

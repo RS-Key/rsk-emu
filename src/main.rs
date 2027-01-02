@@ -22,6 +22,9 @@ mod ccid;
 #[cfg(not(native_worker))]
 mod child;
 mod commands;
+#[cfg(not(native_worker))]
+#[path = "../web/src/ctap.rs"]
+pub mod ctap;
 mod device;
 mod display;
 mod hid;

@@ -3,7 +3,7 @@
 
 mod exchange;
 mod monitor;
-mod packet;
+pub(super) mod packet;
 mod stream;
 mod timeline;
 use super::*;
@@ -231,6 +231,18 @@ impl Inspector {
         {
             self.selected = self.indices.first().copied();
             self.reveal = true;
+        }
+    }
+    pub(super) fn exchange_after(&mut self, after: u64) {
+        if let Some(index) = self.rows.iter().rposition(|r| {
+            r["event"] == "usb-response" && r["request_seq"].as_u64().is_some_and(|seq| seq > after)
+        }) {
+            self.applet = None;
+            self.category = None;
+            self.filter.clear();
+            self.dirty = true;
+            self.select(index);
+            self.reveal();
         }
     }
     fn select(&mut self, index: usize) {

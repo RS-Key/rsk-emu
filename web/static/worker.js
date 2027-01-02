@@ -34,6 +34,20 @@ let saving = false;
 // Calls wait here until the key is on USB, as a browser waits for one.
 const calls = [];
 let current = null;
+let exchange;
+function respond() {
+  if (!exchange) return;
+  const { id } = exchange;
+  try {
+    const data = board.response();
+    if (!data) return;
+    post("response", { id, data: Array.from(data) });
+    data.fill(0);
+  } catch (error) {
+    post("response", { id, message: String(error) });
+  }
+  exchange = null;
+}
 
 const post = (type, data = {}, transfer = []) => postMessage({ type, ...data }, transfer);
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -55,6 +69,10 @@ function boot(image, kept = {}) {
 
 function unplug(why) {
   if (current) settle({ lost: why });
+  if (exchange) {
+    post("response", { id: exchange.id, message: why });
+    exchange = null;
+  }
   board?.free();
   board = null;
   dirty.clear();
@@ -180,7 +198,7 @@ function tell(now) {
     report.ran = 0;
   }
   report.sent = board.state;
-  post("state", { state, reason: board.reason, speed: report.speed });
+  post("state", { state, reason: board.reason, speed: report.speed, bcd: board.bcd_device });
 }
 
 function slice() {
@@ -196,6 +214,7 @@ function slice() {
         debt -= ran;
         report.ran += ran;
       }
+      respond();
       serve();
       collect(now);
       if (now - frameAt >= FRAME_MS) {
@@ -257,10 +276,22 @@ const handlers = {
     post("stopped");
   },
   power: () => board?.power_cycle(),
+  exchange({ id, apdu, data }) {
+    try {
+      if (!board || current || exchange || calls.length) throw new Error("Key is busy or stopped.");
+      const bytes = Uint8Array.from(data);
+      try { board.exchange(apdu, bytes); }
+      finally { bytes.fill(0); }
+      exchange = { id };
+      post("submitted", { id, apdu, length: data.length });
+    } catch (error) { post("response", { id, message: String(error) }); }
+    finally { data.fill(0); }
+  },
   call: ({ call }) => calls.push(call),
   cancel({ id }) {
     const waiting = calls.findIndex((c) => c.id === id);
-    if (waiting >= 0) calls.splice(waiting, 1);
+    if (exchange?.id === id) board?.cancel();
+    else if (waiting >= 0) calls.splice(waiting, 1);
     else if (current?.id === id) board?.cancel();
   },
   flush: () => (dirty.size || fuses) && save(),

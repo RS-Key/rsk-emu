@@ -22,15 +22,41 @@ use library::{Firmware, Profile};
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Event {
-    Catalog { items: Vec<Profile> },
+    Catalog {
+        items: Vec<Profile>,
+    },
     Ready,
-    Opened { name: String },
-    State { state: Status, reason: String },
+    Opened {
+        name: String,
+    },
+    State {
+        state: Status,
+        reason: String,
+        bcd: Option<u16>,
+    },
+    Submitted {
+        id: u32,
+        apdu: bool,
+        length: usize,
+    },
+    Response {
+        id: u32,
+        data: Option<Vec<u8>>,
+        message: Option<String>,
+    },
     Frame,
-    Crashed { message: String },
-    Failed { message: String },
-    Refused { message: String },
-    Unsaved { message: String },
+    Crashed {
+        message: String,
+    },
+    Failed {
+        message: String,
+    },
+    Refused {
+        message: String,
+    },
+    Unsaved {
+        message: String,
+    },
     Taken,
     Stopped,
 }
@@ -63,12 +89,26 @@ enum Action<'a> {
         x: u32,
         y: u32,
     },
+    Exchange {
+        id: u32,
+        apdu: bool,
+        data: &'a [u8],
+    },
+    Cancel {
+        id: u32,
+    },
     Release,
     Button {
         duration: u64,
     },
     Power,
     Stop,
+}
+pub(super) fn exchange(device: u32, id: u32, apdu: bool, data: &[u8]) {
+    dispatch(device, Action::Exchange { id, apdu, data });
+}
+pub(super) fn cancel(device: u32, id: u32) {
+    dispatch(device, Action::Cancel { id });
 }
 fn dispatch(id: u32, action: Action<'_>) {
     if let Ok(msg) = serde_json::to_string(&action) {
@@ -151,6 +191,7 @@ impl Drop for Contact {
 
 #[derive(Default)]
 pub(super) struct Device {
+    pub client: composer::Client,
     id: u32,
     pub path: PathBuf,
     pub status: Value,
@@ -161,6 +202,7 @@ pub(super) struct Device {
     finished: Vec<inspector::Inspector>,
     playback: Option<usize>,
     clock: Option<Instant>,
+    exchange: Option<(u32, bool, u64, Instant)>,
     pub message: String,
     pub fault: Option<String>,
     pub screen: Option<egui::TextureHandle>,
@@ -186,7 +228,35 @@ impl Device {
 
                 "Stopped"
             }
-            Event::State { state, reason } => {
+            Event::Submitted { id, apdu, length } => {
+                let seq = self.inspector.cursor() + 1;
+                self.exchange = Some((id, apdu, seq, Instant::now()));
+                self.row(
+                    "usb-request",
+                    json!({"protocol":if apdu{"CCID"}else{"CTAPHID"},
+                    "operation":if apdu{"APDU"}else{"CBOR"},"length":length,"masked":true}),
+                );
+                return;
+            }
+            Event::Response { id, data, message } => {
+                if let Some((sent, apdu, seq, start)) = self.exchange
+                    && id == sent
+                {
+                    self.exchange = None;
+                    let code = data.as_deref().and_then(|bytes| match (apdu, bytes) {
+                        (true, [.., h, l]) => Some(format!("{h:02X}{l:02X}")),
+                        (false, [n, ..]) => Some(format!("0x{n:02X}")),
+                        _ => None,
+                    });
+                    self.row("usb-response",json!({"protocol":if apdu{"CCID"}else{"CTAPHID"},
+                        "operation":if apdu{"APDU"}else{"CBOR"},"request_seq":seq,"length":data.as_ref().map(Vec::len),
+                        "status_code":code,"elapsed_us":start.elapsed().as_micros(),"masked":true}));
+                }
+                self.client.response(id, data, message);
+                return;
+            }
+            Event::State { state, reason, bcd } => {
+                self.client.identity(self.id, bcd);
                 if self.last.replace(state) == Some(state) {
                     return;
                 }
@@ -235,9 +305,15 @@ impl Device {
         }
     }
     fn event(&mut self, title: &str) {
+        self.row(title, json!({}));
+    }
+    fn row(&mut self, title: &str, fields: Value) {
         let start = *self.clock.get_or_insert_with(Instant::now);
-        let row = json!({"event":title,"session":self.status["session"],"seq":self.inspector.cursor()+1,"ms":start.elapsed().as_millis(),
+        let mut row = json!({"event":title,"session":self.status["session"],"seq":self.inspector.cursor()+1,"ms":start.elapsed().as_millis(),
             "usb":self.status["usb"], "waiting":self.status["waiting"],"attachment":self.id});
+        if let (Value::Object(target), Value::Object(extra)) = (&mut row, fields) {
+            target.extend(extra);
+        }
         if let Err(e) = self.inspector.append(std::slice::from_ref(&row)) {
             self.message = e.to_string();
         }
@@ -279,7 +355,9 @@ impl Device {
         self.active() && key::enabled(&self.status, name)
     }
     pub fn can_answer(&self, name: &str) -> bool {
-        self.state() == State::Waiting && self.can(name)
+        self.state() == State::Waiting
+            && self.can(name)
+            && (name != "deny" || self.client.pending())
     }
     pub fn touch(&mut self, _: &egui::Context, point: Option<[u32; 2]>) {
         if let Some([x, y]) = point {
@@ -299,6 +377,11 @@ impl Device {
             "button" | "touch" => Action::Button {
                 duration: q["duration"].as_u64().unwrap_or(110),
             },
+            "deny" if self.can_answer("deny") => {
+                self.client.cancel("Denied on the virtual key");
+                self.event("denied");
+                return;
+            }
             "stop" => Action::Stop,
             "power-cycle" => Action::Power,
             _ => return,
@@ -396,7 +479,7 @@ impl Desktop {
             ..Default::default()
         };
         if !display {
-            d.status["actions"] = json!(["button", "touch", "stop", "power-cycle"])
+            d.status["actions"] = json!(["button", "touch", "deny", "stop", "power-cycle"])
         }
         d.board.pico = Some(pico);
         d.inspector = inspector::Inspector::live(&d.status);
@@ -441,6 +524,7 @@ impl Desktop {
     }
     pub fn bindings_enabled(&self, ctx: &egui::Context) -> bool {
         self.prefs.shortcuts
+            && !self.requests_open()
             && !self.help.active()
             && !self.profiles
             && self.settings.is_none()
@@ -650,6 +734,7 @@ impl eframe::App for Desktop {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ctx.style().visuals.panel_fill))
             .show(ctx, |ui| self.show(ui));
+        self.request_frame(ctx);
         self.settings(ctx);
         if before != self.prefs
             && let Ok(settings) = serde_json::to_string(&self.prefs)

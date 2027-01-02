@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2027 RS-Key contributors
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const [web, ...files] = process.argv.slice(2);
+assert.ok(files.length, "Supply at least one test UF2");
+const read = (file) => readFileSync(resolve(web, file));
+const wasm = await import(pathToFileURL(resolve(web, "rsk_emu.js")));
+await wasm.default({ module_or_path: read("rsk_emu_bg.wasm") });
+const random = (n) => crypto.getRandomValues(new Uint8Array(n));
+const getInfo = [4];
+const select = [0, 0xa4, 4, 0, 6, 0xd2, 0x76, 0, 1, 0x24, 1, 0];
+
+for (const path of files) {
+  const board = new wasm.Board(read("bootrom.bin"), readFileSync(path), random(32), random(8));
+  function run(ready) {
+    for (let ms = 0; ms < 15000;) {
+      const elapsed = board.run(10, 100000);
+      assert.ok(elapsed > 0, board.reason);
+      ms += elapsed;
+      if (ready()) return;
+    }
+    assert.fail("USB operation timed out");
+  }
+  run(() => board.state === wasm.State.Ready);
+  assert.ok(board.bcd_device > 0);
+  function exchange(card, bytes) {
+    board.exchange(card, Uint8Array.from(bytes));
+    assert.throws(() => board.exchange(false, Uint8Array.from(getInfo)), /progress/);
+    let response;
+    run(() => (response = board.response()));
+    return response;
+  }
+  assert.equal(exchange(false, getInfo)[0], 0);
+  assert.notEqual(exchange(false, [0xff])[0], 0);
+  assert.deepEqual([...exchange(true, select).slice(-2)], [0x90, 0]);
+  assert.notDeepEqual([...exchange(true, [0, 0xff, 0, 0]).slice(-2)], [0x90, 0]);
+  assert.equal(exchange(false, getInfo)[0], 0);
+  console.log(path.split("/").pop(), board.bcd_device.toString(16), "HID and CCID passed");
+  board.free();
+}

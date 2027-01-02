@@ -59,6 +59,18 @@ toml = "0.9"
 tempfile = "3"
 getrandom = "0.4.3"
 base64 = "0.22"
+# Requests verifies the original signed bytes locally. Reuse the pinned
+# curve implementations, URL parser and raw deflate codec in the lockfile.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p521 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+k256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+cx448 = { version = "=0.2.0", default-features = false, features = ["zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+url = "2"
+# Decode the leaf SPKI separately from evaluating certificate trust.
+der = { version = "0.8", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 # Reader presence without resetting the smart card.
 pcsc = "2"
 # Factory provisioning uses the normal host PIN and OATH protocols.

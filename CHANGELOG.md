@@ -9,6 +9,10 @@
 
 ### Shared interface
 
+- Open Requests on desktop or in a browser to send WebAuthn, CTAP2,
+  OpenPGP, PIV, OATH and raw messages to the selected virtual key.
+  Edit passkey options as a form or JSON. Inspect signatures and counters
+  separately from attestation trust. Desktop uses an export-only USB/IP key.
 - Use the desktop Focus, Workbench, Timeline and Board only controls in
   the browser. Each virtual board has its own Picoem worker. Saved keys
   stay in this browser, and only one tab can write a key at a time.

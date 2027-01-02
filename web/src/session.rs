@@ -222,6 +222,12 @@ impl Session {
         Ok(())
     }
 
+    pub fn exchange(&mut self, apdu: bool, data: &[u8]) -> Result<(), String> {
+        self.host.exchange(&mut self.hc, apdu, data)?;
+        self.next = 0;
+        Ok(())
+    }
+
     pub fn cancel(&mut self) {
         self.host.cancel(&mut self.hc);
         self.next = 0;

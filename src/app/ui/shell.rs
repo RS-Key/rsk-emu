@@ -71,6 +71,14 @@ fn action(ui: &mut Ui, r: Rect, name: &str, glyph: Icon, active: bool) -> bool {
     res.clicked()
 }
 
+pub(super) fn request_button(ui: &mut Ui, r: Rect, compact: bool, active: bool) -> bool {
+    if compact {
+        tool(ui, r, "Requests", Icon::Arrow).clicked()
+    } else {
+        action(ui, r, "Requests", Icon::Arrow, active)
+    }
+}
+
 pub(super) fn brand(ui: &Ui, r: Rect, logo: &mut Option<egui::TextureHandle>, compact: bool) {
     fill(ui, r, BG);
     line(ui, r);
@@ -184,7 +192,8 @@ impl Desktop {
         } else {
             cell(
                 row(r, 14., 40.),
-                (r.width() / 2. - 170.).min(r.width() - 696.),
+                (r.width() / 2. - 170.)
+                    .min(r.width() - if r.width() < 1000. { 736. } else { 804. }),
                 340.,
             )
         };
@@ -248,6 +257,13 @@ impl Desktop {
                 310.,
             )
         };
+        let icon_only = compact || r.width() < 1000.;
+        let size = if icon_only { 36. } else { 104. };
+        let entry = Rect::from_min_size(
+            egui::pos2(tools.left() - size - 4., tools.top()),
+            vec2(size, tools.height()),
+        );
+        self.requests_button(ui, entry, icon_only);
         let profiles = if compact {
             tool(ui, cell(tools, 0., 36.), "Profiles", Icon::Profiles).clicked()
         } else {
@@ -310,6 +326,7 @@ impl Desktop {
     #[cfg(not(target_arch = "wasm32"))]
     fn bindings_enabled(&self, ctx: &egui::Context) -> bool {
         self.prefs.shortcuts
+            && !self.requests_open()
             && !self.closing.active()
             && !self.help.active()
             && self.settings.is_none()

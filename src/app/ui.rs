@@ -25,6 +25,7 @@ mod capture;
 mod catalog;
 #[cfg(not(target_arch = "wasm32"))]
 mod closing;
+mod composer;
 #[cfg(not(target_arch = "wasm32"))]
 mod connection;
 #[cfg(not(target_arch = "wasm32"))]
@@ -654,6 +655,7 @@ impl eframe::App for Desktop {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ctx.style().visuals.panel_fill))
             .show(ctx, |ui| self.show(ui));
+        self.request_frame(ctx);
         self.persist_settings(ctx, previous);
     }
 }

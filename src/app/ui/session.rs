@@ -225,6 +225,7 @@ fn saved_recording(request: &Value, response: Value) -> Result<Reply> {
 }
 
 pub(super) struct Device {
+    pub client: composer::Client,
     pub path: PathBuf,
     pub status: Value,
     pub prompt: Value,
@@ -260,6 +261,7 @@ impl Device {
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,
+            client: Default::default(),
             status: Value::Null,
             prompt: Value::Null,
             tab: Tab::Workspace,

@@ -3,6 +3,7 @@
 
 //! Public commands share one executable and a private control socket per key.
 mod bridge;
+mod card_wire;
 #[cfg(test)]
 mod cli_tests;
 mod control;
