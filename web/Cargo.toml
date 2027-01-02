@@ -14,6 +14,8 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+# Share the desktop source of random bytes with CTAPHID INIT in the Web Worker.
+getrandom = { version = "0.4.3", features = ["wasm_js"] }
 rsk-emu-chip = { path = "../chip" }
 rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 rsk-fido = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
@@ -54,7 +56,7 @@ url = "2"
 der = { version = "0.8", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 web-time = "1"
-web-sys = { version = "0.3", features = ["Crypto", "HtmlCanvasElement", "MediaQueryList", "Window"] }
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "MediaQueryList", "Window"] }
 rsk-led = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 rsk-ui = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 

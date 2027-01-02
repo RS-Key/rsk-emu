@@ -12,16 +12,9 @@ use super::link::{Event, Link};
 
 // A CTAPHID INIT reply must echo this channel request's challenge.
 fn challenge() -> Result<[u8; 8], String> {
-    use wasm_bindgen::prelude::*;
-
-    #[wasm_bindgen]
-    extern "C" {
-        #[wasm_bindgen(catch, js_namespace = crypto, js_name = getRandomValues)]
-        fn fill(bytes: &mut [u8]) -> Result<(), JsValue>;
-    }
-    let mut bytes = [0; 8];
-    fill(&mut bytes).map_err(|_| "Web Crypto could not start a FIDO channel".to_owned())?;
-    Ok(bytes)
+    getrandom::u64()
+        .map(u64::to_le_bytes)
+        .map_err(|_| "Web Crypto could not start a FIDO channel".to_owned())
 }
 
 #[derive(Debug, PartialEq, Eq)]

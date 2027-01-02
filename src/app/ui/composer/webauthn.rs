@@ -17,14 +17,7 @@ use options::Prepared;
 
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
-    #[cfg(target_arch = "wasm32")]
-    web_sys::window()
-        .context("No browser")?
-        .crypto()
-        .and_then(|c| c.get_random_values_with_u8_array(&mut bytes))
-        .map_err(|_| anyhow::anyhow!("Web Crypto unavailable"))?;
-    #[cfg(not(target_arch = "wasm32"))]
-    getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("OS entropy unavailable"))?;
+    getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("Random source unavailable"))?;
     Ok(bytes)
 }
 fn fresh() -> Result<String> {

@@ -15,6 +15,28 @@ const random = (n) => crypto.getRandomValues(new Uint8Array(n));
 const getInfo = [4];
 const select = [0, 0xa4, 4, 0, 6, 0xd2, 0x76, 0, 1, 0x24, 1, 0];
 
+
+// Denying entropy must leave the virtual key offline before CTAPHID INIT.
+const probe = new wasm.Board(read("bootrom.bin"), readFileSync(files[0]), random(32), random(8));
+const rng = Object.getOwnPropertyDescriptor(crypto, "getRandomValues");
+try {
+  Object.defineProperty(crypto, "getRandomValues", {
+    configurable: true,
+    value() { throw new Error("Web Crypto unavailable"); },
+  });
+  for (let ms = 0; ms < 15000 && probe.state === wasm.State.Starting;) {
+    const elapsed = probe.run(10, 100000);
+    assert.ok(elapsed > 0, probe.reason);
+    ms += elapsed;
+  }
+  assert.equal(probe.state, wasm.State.Offline);
+  assert.match(probe.reason, /Web Crypto could not start a FIDO channel/);
+} finally {
+  if (rng) Object.defineProperty(crypto, "getRandomValues", rng);
+  else delete crypto.getRandomValues;
+  probe.free();
+}
+
 for (const path of files) {
   const board = new wasm.Board(read("bootrom.bin"), readFileSync(path), random(32), random(8));
   function run(ready) {

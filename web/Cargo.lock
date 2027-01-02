@@ -2628,6 +2628,7 @@ dependencies = [
  "ed25519-dalek",
  "eframe",
  "flate2",
+ "getrandom",
  "k256",
  "minicbor",
  "p256",
