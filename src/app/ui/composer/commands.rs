@@ -2,6 +2,7 @@
 // Copyright (C) 2027 RS-Key contributors
 
 use super::*;
+use rsk_fido::consts as ctap;
 use rsk_usb::{
     ccid::{HEADER, MAX_CCID_MSG},
     ctaphid::CTAP_MAX_MESSAGE,
@@ -40,7 +41,7 @@ fn vendor(bcd: Option<u16>) -> Result<u8> {
     match bcd {
         None | Some(0) => anyhow::bail!("Read USB bcdDevice before sending a vendor command"),
         Some(1..0x0c1b) => Ok(0x41),
-        _ => Ok(0x52),
+        _ => Ok(ctap::CTAP_VENDOR),
     }
 }
 
@@ -100,38 +101,82 @@ impl Ctap {
     }
     fn code(self, bcd: Option<u16>) -> Result<u8> {
         Ok(match self {
-            Self::Info => 4,
-            Self::Make => 1,
-            Self::Get => 2,
-            Self::Pin => 6,
-            Self::Manage => 10,
-            Self::Config => 13,
+            Self::Info => ctap::CTAP_GET_INFO,
+            Self::Make => ctap::CTAP_MAKE_CREDENTIAL,
+            Self::Get => ctap::CTAP_GET_ASSERTION,
+            Self::Pin => ctap::CTAP_CLIENT_PIN,
+            Self::Manage => ctap::CTAP_CREDENTIAL_MGMT,
+            Self::Config => ctap::CTAP_CONFIG,
             Self::Vendor => vendor(bcd)?,
         })
     }
+    fn templates(self) -> &'static [(u64, &'static str)] {
+        match self {
+            Self::Pin => &[
+                (1, "Get PIN retries"),
+                (2, "Get key agreement"),
+                (3, "Set PIN"),
+                (4, "Change PIN"),
+                (ctap::CP_GET_PIN_TOKEN, "Get PIN token"),
+                (6, "Get token with UV"),
+                (7, "Get UV retries"),
+                (
+                    ctap::CP_GET_PIN_UV_TOKEN_USING_PIN,
+                    "Get token with PIN and permissions",
+                ),
+            ],
+            Self::Manage => &[
+                (ctap::CM_GET_CREDS_METADATA, "Get credential metadata"),
+                (ctap::CM_ENUMERATE_RPS_BEGIN, "Enumerate sites"),
+                (ctap::CM_ENUMERATE_RPS_NEXT, "Next site"),
+                (ctap::CM_ENUMERATE_CREDS_BEGIN, "Enumerate credentials"),
+                (ctap::CM_ENUMERATE_CREDS_NEXT, "Next credential"),
+                (ctap::CM_DELETE_CREDENTIAL, "Delete credential"),
+                (ctap::CM_UPDATE_USER_INFO, "Update user"),
+            ],
+            Self::Config => &[
+                (ctap::CONFIG_ENABLE_EA, "Enable enterprise attestation"),
+                (ctap::CONFIG_TOGGLE_ALWAYS_UV, "Toggle always UV"),
+                (ctap::CONFIG_SET_MIN_PIN, "Set minimum PIN length"),
+                (ctap::CONFIG_VENDOR, "Vendor configuration"),
+            ],
+            Self::Vendor => &[
+                (ctap::VENDOR_MSE, "MSE"),
+                (ctap::VENDOR_BACKUP_EXPORT, "Backup export"),
+                (ctap::VENDOR_BACKUP_LOAD, "Backup load"),
+                (ctap::VENDOR_BACKUP_FINALIZE, "Backup finalize"),
+                (ctap::VENDOR_BACKUP_STATE, "Backup state"),
+                (ctap::VENDOR_UNLOCK, "Unlock"),
+                (ctap::VENDOR_AUDIT_READ, "Audit read"),
+                (ctap::VENDOR_AUDIT_CHECKPOINT, "Audit checkpoint"),
+                (ctap::VENDOR_ATT_IMPORT, "Attestation import"),
+                (ctap::VENDOR_ATT_CLEAR, "Attestation clear"),
+                (ctap::VENDOR_ATT_STATE, "Attestation state"),
+                (ctap::VENDOR_CONFIG_WRITE, "Configuration write"),
+                (ctap::VENDOR_CONFIG_READ, "Configuration read"),
+                (ctap::VENDOR_AUDIT_CONFIG, "Audit configuration"),
+                (ctap::VENDOR_CONFIG_COMMANDS, "Configuration commands"),
+                // A loaded image may support these even when our host build omits the PQC constants.
+                (0x10, "PQ generate · PQC firmware"),
+                (0x11, "PQ stage · PQC firmware"),
+                (0x12, "PQ install · PQC firmware"),
+                (0x13, "PQ clear · PQC firmware"),
+                (0x14, "PQ status · PQC firmware"),
+            ],
+            Self::Info | Self::Make | Self::Get => &[],
+        }
+    }
+
+    fn template(self, id: u64) -> String {
+        match self {
+            Self::Info => String::new(),
+            Self::Make | Self::Get => "A0".into(),
+            Self::Pin => format!("A2 01 02 02 {id:02X}"),
+            Self::Config if id == ctap::CONFIG_VENDOR => "A1 01 18 FF".into(),
+            Self::Manage | Self::Config | Self::Vendor => format!("A1 01 {id:02X}"),
+        }
+    }
 }
-const VENDOR: &[&str] = &[
-    "MSE",
-    "Backup export",
-    "Backup load",
-    "Backup finalize",
-    "Backup state",
-    "Unlock",
-    "Audit read",
-    "Audit checkpoint",
-    "Attestation import",
-    "Attestation clear",
-    "Attestation state",
-    "Configuration write",
-    "Configuration read",
-    "Audit configuration",
-    "Configuration commands",
-    "PQ generate",
-    "PQ stage",
-    "PQ install",
-    "PQ clear",
-    "PQ status",
-];
 
 #[derive(Default, PartialEq, Clone, Copy)]
 enum CardOp {
@@ -165,7 +210,6 @@ impl CardOp {
 pub(super) struct Draft {
     pub family: Family,
     command: Ctap,
-    vendor: u8,
     card: CardOp,
     slot: u8,
     tag: String,
@@ -179,7 +223,6 @@ impl Default for Draft {
         Self {
             family: Family::Ctap,
             command: Ctap::Info,
-            vendor: 15,
             card: CardOp::Select,
             slot: 0x9a,
             tag: "006E".into(),
@@ -344,29 +387,22 @@ impl Draft {
                     }
                 });
             if before != self.command {
-                self.cbor = match self.command {
-                    Ctap::Info => "",
-                    Ctap::Pin => "A2 01 02 02 01",
-                    Ctap::Config | Ctap::Manage => "A1 01 01",
-                    Ctap::Vendor => "A1 01 0F",
-                    _ => "A0",
-                }
-                .into();
-                self.vendor = 15;
+                self.cbor = self.command.template(if self.command == Ctap::Vendor {
+                    ctap::VENDOR_CONFIG_COMMANDS
+                } else {
+                    1
+                });
             }
-            if self.command == Ctap::Vendor {
+            let choices = self.command.templates();
+            if !choices.is_empty() {
+                let current = choices
+                    .iter()
+                    .find(|(id, _)| self.command.template(*id) == self.cbor);
                 egui::ComboBox::from_label("Subcommand template")
-                    .selected_text(
-                        VENDOR
-                            .get(usize::from(self.vendor) - 1)
-                            .copied()
-                            .unwrap_or_default(),
-                    )
+                    .selected_text(current.map_or("Custom CBOR", |(_, name)| *name))
                     .show_ui(ui, |ui| {
-                        for (n, title) in (1u8..).zip(VENDOR) {
-                            if ui.selectable_value(&mut self.vendor, n, *title).clicked() {
-                                self.cbor = format!("A1 01 {n:02X}");
-                            }
+                        for &(id, title) in choices {
+                            ui.selectable_value(&mut self.cbor, self.command.template(id), title);
                         }
                     });
             }

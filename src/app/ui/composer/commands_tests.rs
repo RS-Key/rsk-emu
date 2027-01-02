@@ -61,3 +61,38 @@ fn card_plans_select_the_applet_and_require_confirmation_for_writes() {
         assert!(p.confirm && !p.public);
     }
 }
+
+#[test]
+fn command_templates_match_the_firmware_and_allow_manual_edits() {
+    for (command, ids) in [
+        (Ctap::Pin, &[1, 2, 3, 4, 5, 6, 7, 9][..]),
+        (Ctap::Manage, &[1, 2, 3, 4, 5, 6, 7]),
+        (Ctap::Config, &[1, 2, 3, 255]),
+        (Ctap::Vendor, &(1..=20).collect::<Vec<_>>()[..]),
+    ] {
+        let options = command.templates();
+        assert_eq!(options.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ids);
+        for id in ids {
+            let mut d = Draft {
+                command,
+                cbor: command.template(*id),
+                ..Default::default()
+            };
+            let plan = d.plan(Some(0xc1f)).unwrap();
+            let frame = &plan.frames[0];
+            assert_eq!(frame[0], command.code(Some(0xc1f)).unwrap());
+            let mut decoder = minicbor::Decoder::new(&frame[1..]);
+            let pin = command == Ctap::Pin;
+            assert_eq!(decoder.map().unwrap(), Some(if pin { 2 } else { 1 }));
+            if pin {
+                assert_eq!(decoder.u8().unwrap(), 1);
+                assert_eq!(decoder.u8().unwrap(), 2);
+            }
+            assert_eq!(decoder.u8().unwrap(), if pin { 2 } else { 1 });
+            assert_eq!(decoder.u64().unwrap(), *id);
+            assert_eq!(decoder.position(), frame.len() - 1);
+            d.cbor = "A1 01 00".into();
+            assert_eq!(&d.plan(Some(0xc1f)).unwrap().frames[0][1..], &[0xa1, 1, 0]);
+        }
+    }
+}
