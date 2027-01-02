@@ -140,6 +140,7 @@ fn orbit(ui: &Ui, board: &mut Board, model: &Model, r: Rect, frame: Option<&egui
         picture(ui, tex, r);
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn screen_texture(
     ui: &Ui,
     view: panel::View,
@@ -158,12 +159,19 @@ pub(super) fn screen_texture(
     tex
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn splash(ui: &Ui, r: Rect) {
     picture(
         ui,
         &screen_texture(ui, panel::View::Splash, rsk_ui::theme::Theme::Dark),
         r,
     );
+}
+
+#[cfg(target_arch = "wasm32")]
+fn splash(ui: &Ui, r: Rect) {
+    fill(ui, r, FIELD);
+    label(ui, inset(r, 12.), "Starting display…", small(), SUB);
 }
 
 fn panel(ui: &mut Ui, d: &mut Device, image: Rect) {
@@ -584,11 +592,15 @@ impl Preview {
             miniature(ui, area, display, kind == Kind::Pico, None);
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         static SPLASH: std::sync::OnceLock<egui::ColorImage> = std::sync::OnceLock::new();
+        #[cfg(not(target_arch = "wasm32"))]
         let screen = display.then(|| {
             SPLASH
                 .get_or_init(|| lcd::image(panel::View::Splash.pixels(rsk_ui::theme::Theme::Dark)))
         });
+        #[cfg(target_arch = "wasm32")]
+        let screen = None;
         // Match the static miniature's scale on the first frame of the drag.
         let bounds = Rect::from_center_size(area.center(), area.size() / FIT);
         orbit(ui, &mut self.board, Model::get(kind), bounds, screen);
@@ -647,6 +659,7 @@ fn face_input(ui: &mut Ui, d: &mut Device, object: Rect, kind: Kind, keys: bool,
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn aspect(ctx: &egui::Context, kind: Kind) -> f32 {
     let size = Model::get(kind).texture(ctx, false).board.size_vec2();
     size.x / size.y
@@ -667,7 +680,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     let (kind, name) = face(display, pico);
     let dock = !display || rom;
     let top = if focus {
-        r.height() * if dock { 0.10 } else { 0.09 }
+        (r.height() * if dock { 0.10 } else { 0.09 }).max(48.)
     } else {
         56.
     };
@@ -675,7 +688,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
         if dock {
             (r.height() * 0.21).clamp(128., 184.)
         } else {
-            r.height() * 0.13
+            (r.height() * 0.13).max(56.)
         }
     } else if dock {
         104.
@@ -691,7 +704,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     dots(ui, stage, prefs.grid);
     let header = inset(row(r, 0., top), 16.);
     let only = Rect::from_center_size(tail(header, 110.).center(), vec2(110., 32.));
-    if focus {
+    if focus && r.width() >= 500. {
         let corners = r.shrink(36.);
         for corner in [
             corners.left_top(),
@@ -700,7 +713,7 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
         ] {
             icon(ui, corner, Icon::Add, MUTED);
         }
-    } else {
+    } else if !focus {
         let head = inset(row(r, 0., top), 20.);
         label(
             ui,
@@ -732,8 +745,11 @@ pub(super) fn show(ui: &mut Ui, d: &mut Device, r: Rect, prefs: Preferences, key
     }
     let enter = d.active()
         && ui.is_enabled()
-        && (button(ui, only, "Board only", Icon::Window).clicked()
-            || keys && shortcuts::BOARD_ONLY.tapped(ui.ctx()));
+        && ((if focus && r.width() < 480. {
+            tool(ui, tail(only, 32.), "Board only", Icon::Window).clicked()
+        } else {
+            button(ui, only, "Board only", Icon::Window).clicked()
+        }) || keys && shortcuts::BOARD_ONLY.tapped(ui.ctx()));
     let bar = if focus {
         let start = if dock { bottom * 0.26 } else { bottom * 0.5 };
         row(r, r.height() - bottom + start - 21., 42.)

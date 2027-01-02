@@ -11,8 +11,9 @@
 mod card;
 mod controls;
 use rsk_device::async_apdu::{self, Operation};
+mod fields;
 mod info;
-pub(super) use info::{MEMBERS as GET_INFO_FIELDS, algorithm};
+pub(super) use fields::{GET_INFO_FIELDS, LIVE_FIELDS, algorithm};
 mod response;
 mod traffic;
 pub(crate) use traffic::Inspection;
@@ -23,27 +24,6 @@ use traffic::Key;
 
 use super::*;
 use minicbor::Decoder;
-
-pub(super) const LIVE_FIELDS: &[&str] = &[
-    "raw",
-    "decoded",
-    "assembled",
-    "ctap_command",
-    "rp_id",
-    "header",
-    "channel",
-    "command",
-    "algorithms",
-    "extensions",
-    "aid",
-    "malformed",
-    "slot",
-    "object",
-    "algorithm",
-    "format",
-    "nc",
-    "ne",
-];
 
 const MAX_CARD: usize = 16384;
 type Packet = rsk_secret::Secret<Vec<u8>>;

@@ -7,6 +7,14 @@
 
 ## [0.1.3]
 
+### Shared interface
+
+- Use the desktop Focus, Workbench, Timeline and Board only controls in
+  the browser. Each virtual board has its own Picoem worker. Saved keys
+  stay in this browser, and only one tab can write a key at a time.
+- Open RP2350-One, Token2 Pico and Touch LCD images from a release,
+  a preview or a local UF2. Check the board before updating a saved key.
+
 ### Picoem
 
 - Apply RP2350 page and key permissions to the mounted OTP model. Fresh

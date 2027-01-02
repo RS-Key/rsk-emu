@@ -6,6 +6,7 @@
 
 import init, { Board, Call, State, Verdict, Verification } from "./rsk_emu.js";
 import * as wasm from "./rsk_emu.js";
+import { load } from "./firmware.js";
 import { holdBoard, open } from "./storage.js";
 
 const SLICE_MS = 12;
@@ -149,6 +150,7 @@ async function settled() {
 
 async function save(image) {
   if (saving || !board) return;
+  if (!store) { dirty.clear(); fuses = null; return; }
   saving = true;
   const indexes = [...dirty];
   const batch = {
@@ -177,7 +179,7 @@ function tell(now) {
     report.at = now;
     report.ran = 0;
   }
-  report.sent = state;
+  report.sent = board.state;
   post("state", { state, reason: board.reason, speed: report.speed });
 }
 
@@ -220,17 +222,40 @@ const soon = new MessageChannel();
 soon.port1.onmessage = slice;
 
 const handlers = {
-  async open({ image, name }) {
-    // A new image starts over the flash the last one left.
-    await settled();
-    await save();
-    boot(new Uint8Array(image), await store.load(wasm.flash_size(), wasm.sector_size()));
-    post("opened", { name });
-    await save({ name, bytes: new Uint8Array(image) });
+  async open(spec) {
+    try {
+      const kept = await store?.load(wasm.flash_size(), wasm.sector_size()) ?? {};
+      const saved = kept.image;
+      if (saved && (saved.board ?? "display") !== spec.board) throw new Error("Stored board differs.");
+      if (saved && spec.source !== "resume" && !spec.update) throw new Error("Open this key from the library.");
+      if (!saved && (spec.source === "resume" || spec.update)) throw new Error("The saved key is missing.");
+      const image = spec.source === "resume" ? saved :
+        await load(spec, wasm.preview);
+      if (spec.source !== "resume") wasm.check_board(image.bytes, spec.board);
+      boot(image.bytes, kept);
+      if (store && image !== saved) {
+        await store.save({ image, sectors: [], fuses: board.fuses() });
+      }
+      post("opened", { name: image.name });
+    } catch (error) {
+      post("failed", { message: String(error?.message ?? error) });
+    }
   },
   press: ({ x, y }) => board?.press(x, y),
   release: () => board?.release(),
-  button: ({ down }) => board?.button(down),
+  button({ duration }) {
+    const active = board;
+    active?.button(true);
+    setTimeout(() => { if (active === board) active?.button(false); }, duration);
+  },
+  async stop() {
+    await settled();
+    if (board) collect(performance.now());
+    await save();
+    if (dirty.size || fuses) throw new Error("Save failed. Keep the tab open and retry.");
+    unplug("Stopped");
+    post("stopped");
+  },
   power: () => board?.power_cycle(),
   call: ({ call }) => calls.push(call),
   cancel({ id }) {
@@ -242,13 +267,14 @@ const handlers = {
   async erase() {
     unplug("the board was erased");
     await settled();
-    await store.erase();
+    await store?.erase();
     post("erased");
   },
 };
 
 async function start() {
-  if (!(await holdBoard())) {
+  const name = new URL(self.location.href).searchParams.get("store");
+  if (name && !(await holdBoard(name))) {
     post("taken");
     return;
   }
@@ -256,17 +282,8 @@ async function start() {
   const [response] = await Promise.all([fetch(url), init()]);
   if (!response.ok) throw new Error(`the boot ROM did not load (${response.status})`);
   rom = new Uint8Array(await response.arrayBuffer());
-  store = await open();
-  const kept = await store.load(wasm.flash_size(), wasm.sector_size());
-  post("ready", { width: wasm.screen_width(), height: wasm.screen_height() });
-  if (kept.image) {
-    try {
-      boot(kept.image.bytes, kept);
-      post("opened", { name: kept.image.name });
-    } catch (error) {
-      post("refused", { message: String(error?.message ?? error) });
-    }
-  }
+  if (name) store = await open(name);
+  post("ready");
   slice();
 }
 

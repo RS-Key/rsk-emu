@@ -24,23 +24,33 @@ function committed(tx) {
 
 // Two tabs on one key would overwrite each other's flash. The lock lasts as long
 // as the worker does.
-export function holdBoard() {
+function storeName(name) {
+  return name === "default" ? NAME : NAME + ":" + name;
+}
+
+export function holdBoard(name) {
   return new Promise((resolve) => {
-    navigator.locks.request(NAME, { ifAvailable: true }, (lock) => {
+    navigator.locks.request(storeName(name), { ifAvailable: true }, (lock) => {
       resolve(lock !== null);
       return lock && new Promise(() => {});
-    });
+    }).catch(() => resolve(false));
   });
 }
 
-export async function open() {
-  const request = indexedDB.open(NAME, 1);
+export async function open(name) {
+  const request = indexedDB.open(storeName(name), 1);
   request.onupgradeneeded = () => {
     request.result.createObjectStore(SECTORS);
     request.result.createObjectStore(BOARD);
   };
   const db = await done(request);
   return {
+    close: () => db.close(),
+    async profile() {
+      const image = await done(db.transaction(BOARD).objectStore(BOARD).get("image"));
+      if (!image) return null;
+      return { name, board: image.board ?? "display", firmware: image.name };
+    },
     async load(flashSize, sectorSize) {
       const tx = db.transaction([SECTORS, BOARD]);
       const [keys, sectors, fuses, image] = await Promise.all([
@@ -74,4 +84,17 @@ export async function open() {
       return committed(tx);
     },
   };
+}
+
+export async function profiles() {
+  const keys = [];
+  for (const { name } of await indexedDB.databases()) {
+    if (name !== NAME && !name?.startsWith(NAME + ":")) continue;
+    const store = await open(name === NAME ? "default" : name.slice(NAME.length + 1));
+    try {
+      const profile = await store.profile();
+      if (profile) keys.push(profile);
+    } finally { store.close(); }
+  }
+  return keys;
 }

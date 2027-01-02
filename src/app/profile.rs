@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) const DISPLAY: &str = "waveshare-rp2350-touch-lcd-2.8";
 pub(super) const DISPLAY_V2: &str = "waveshare-rp2350-touch-lcd-2.8-v2";
-pub(super) const BOOTSEL_IDS: (u16, u16) = (0x2e8a, 0x000f);
+pub(super) use state::BOOTSEL_IDS;
 // The launcher and the board both need these images. Keep one copy of each.
 pub static ELF: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/RSK_EMU_ELF"));
 pub static SCREEN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/RSK_EMU_DISPLAY_ELF"));

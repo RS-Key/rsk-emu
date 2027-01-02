@@ -18,6 +18,7 @@ pub(in super::super) enum Icon {
     Down,
     Minus,
     Expand,
+    #[cfg(not(target_arch = "wasm32"))]
     Pin,
     Keyboard,
     Gear,
@@ -163,6 +164,7 @@ pub(in super::super) fn icon(ui: &Ui, at: Pos2, i: Icon, c: Color32) {
         }
         Icon::Down => path(&[(-5., -2.), (0., 3.), (5., -2.)]),
         Icon::Minus => path(&[(-5., 0.), (5., 0.)]),
+        #[cfg(not(target_arch = "wasm32"))]
         Icon::Pin => {
             path(&[
                 (1., -7.),

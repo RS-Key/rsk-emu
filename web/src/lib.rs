@@ -4,8 +4,36 @@
 //! The display board for a browser tab: what the page's worker calls. Everything
 //! behind it is ordinary Rust, tested on the host.
 
+mod archive;
+pub use archive::preview;
 mod ctap;
 mod finger;
+
+// A UF2 carries the chip family, not a board ID. Reject a mismatch before
+// loading it over an existing store. These markers are not proof of origin.
+#[wasm_bindgen]
+pub fn check_board(image: &[u8], expected: &str) -> Result<(), String> {
+    let elf = rsk_emu_chip::uf2::parse(image, session::FLASH)?;
+    let contains = |text: &[u8]| {
+        elf.segments
+            .iter()
+            .any(|s| s.data.windows(text.len()).any(|w| w == text))
+    };
+    let found = if contains(b"Token2 PIN+ RSK") {
+        "token2-pico"
+    } else if contains(b"rsk-display/") || contains(b"Protect device menus") {
+        "display"
+    } else if contains(b"RS-Key Firmware") || contains(b"RS-Key FIDO2") {
+        "default"
+    } else {
+        return Err("Cannot identify this RS-Key image.".into());
+    };
+    if found != expected {
+        return Err(format!("This UF2 is for {found}, not {expected}."));
+    }
+    Ok(())
+}
+
 mod host;
 mod link;
 mod session;

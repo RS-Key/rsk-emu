@@ -17,6 +17,7 @@ pub(super) fn next_frame(ctx: &Context) {
     wake_after(ctx, Duration::from_secs_f64(1. / 120.));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn read_preference() -> Option<bool> {
     #[cfg(not(windows))]
     use std::process::Command;
@@ -56,22 +57,37 @@ fn read_preference() -> Option<bool> {
 
 #[derive(Default)]
 pub(super) struct Motion {
+    #[cfg(not(target_arch = "wasm32"))]
     active: bool,
+    #[cfg(not(target_arch = "wasm32"))]
     reduced: Option<bool>,
+    #[cfg(not(target_arch = "wasm32"))]
     query: Option<Job<Option<bool>>>,
 }
 
 impl Motion {
     pub fn update(&mut self, ctx: &Context, prefs: Preferences) {
         let active = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
-        if active && !self.active && self.query.is_none() {
-            self.query = Some(Job::spawn(ctx, || Ok(read_preference())));
-        }
-        self.active = active;
-        if let Some(result) = Job::take(&mut self.query) {
-            self.reduced = result.ok().flatten().or(self.reduced).or(Some(false));
-        }
-        let allow = active && self.reduced == Some(false);
+        #[cfg(target_arch = "wasm32")]
+        let allow = active
+            && web_sys::window()
+                .and_then(|w| {
+                    w.match_media("(prefers-reduced-motion: reduce)")
+                        .ok()
+                        .flatten()
+                })
+                .is_some_and(|query| !query.matches());
+        #[cfg(not(target_arch = "wasm32"))]
+        let allow = {
+            if active && !self.active && self.query.is_none() {
+                self.query = Some(Job::spawn(ctx, || Ok(read_preference())));
+            }
+            self.active = active;
+            if let Some(result) = Job::take(&mut self.query) {
+                self.reduced = result.ok().flatten().or(self.reduced).or(Some(false));
+            }
+            active && self.reduced == Some(false)
+        };
         if permitted(ctx) != allow {
             ctx.data_mut(|d| d.insert_temp(Id::new("motion-allowed"), allow));
             prefs.apply(ctx);
@@ -103,6 +119,7 @@ pub(super) fn slide(ui: &Ui, id: Id, target: Vec2) -> Vec2 {
     slide_to(ui, id, target, None)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn sidebar_row(ui: &Ui, selected: Option<(Id, Rect)>) -> Option<Rect> {
     let id = ui.id().with("sidebar selection");
     let Some((item, rect)) = selected else {

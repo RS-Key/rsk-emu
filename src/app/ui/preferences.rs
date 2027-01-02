@@ -29,6 +29,7 @@ pub(super) struct Preferences {
     pub pico: bool,
     pub keep: bool,
     pub picoem: bool,
+    #[cfg(not(target_arch = "wasm32"))]
     pub board_only: board_only::Placement,
 }
 
@@ -48,13 +49,16 @@ impl Default for Preferences {
             pico: false,
             keep: false,
             picoem: false,
+            #[cfg(not(target_arch = "wasm32"))]
             board_only: Default::default(),
         }
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 const FILE: &str = "desktop.toml";
 
 impl Preferences {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load(root: &Path) -> Result<Self> {
         let path = root.join(FILE);
         if !path.try_exists()? {
@@ -70,6 +74,7 @@ impl Preferences {
         ensure!((20..=10000).contains(&p.hold_ms), "Invalid hold duration");
         Ok(p)
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn save(&self, root: &Path) -> Result<()> {
         use std::io::Write;
         store::private(root)?;
@@ -107,6 +112,7 @@ enum Pane {
     Appearance,
     Controls,
     Defaults,
+    #[cfg(not(target_arch = "wasm32"))]
     Usb,
     Licenses,
 }
@@ -134,6 +140,7 @@ fn choice<T: Copy + PartialEq>(ui: &mut Ui, name: &str, current: &mut T, choices
     line(ui, r);
 }
 impl Desktop {
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn persist_settings(&mut self, ctx: &egui::Context, previous: Preferences) {
         let changed = self.prefs != previous;
         if self.expanded.is_some() {
@@ -152,12 +159,14 @@ impl Desktop {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn save_settings(&mut self) {
         self.save_after = None;
         if let Err(e) = library::root().and_then(|root| self.prefs.save(&root)) {
             self.notice = format!("Could not save desktop settings: {e}");
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn check_usb(&mut self, ctx: &egui::Context) {
         if self.checking.is_none() {
             self.checking = Some(Job::spawn(ctx, || Ok(host::doctor())));
@@ -254,6 +263,7 @@ impl Desktop {
                         (Some(View::Timeline), "Timeline"),
                     ],
                 );
+                #[cfg(not(target_arch = "wasm32"))]
                 choice(
                     ui,
                     "Backend",
@@ -272,6 +282,7 @@ impl Desktop {
                 ui.add_space(12.);
                 ui.weak("The button board choice changes the model only.");
             }
+            #[cfg(not(target_arch = "wasm32"))]
             Pane::Usb => {
                 let a = band(ui, 48.);
                 label(ui, a, "USB/IP diagnostics", body(), INK);
@@ -311,6 +322,7 @@ impl Desktop {
                     (Pane::Appearance, "Appearance"),
                     (Pane::Controls, "Controls"),
                     (Pane::Defaults, "New key defaults"),
+                    #[cfg(not(target_arch = "wasm32"))]
                     (Pane::Usb, "USB/IP"),
                     (Pane::Licenses, "Font licenses"),
                 ],
@@ -344,6 +356,7 @@ impl Desktop {
             let apply = tail(footer, 134.);
             if control(ui, apply, "Apply settings", Icon::None, PRIMARY).clicked() {
                 prefs.view = self.prefs.view;
+                #[cfg(not(target_arch = "wasm32"))]
                 self.draft.apply_defaults(self.prefs, prefs);
                 if prefs.light != self.prefs.light {
                     self.theme.switch(ctx, prefs, apply.center());

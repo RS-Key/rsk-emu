@@ -5,7 +5,7 @@
 # emulator keeps a lock file without the JavaScript bindings.
 [package]
 name = "rsk-emu-web"
-version = "0.1.0"
+version = "0.1.3"
 license = "AGPL-3.0-only"
 edition = "2024"
 publish = false
@@ -19,10 +19,32 @@ rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca9705
 rsk-fido = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 rsk-secret = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 rsk-usb = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+# Preview API responses are tar.zst. Decode in the worker without a native library.
+ruzstd = "0.9.1"
 minicbor = { version = "2.3", features = ["std"] }
 # The JavaScript boundary, so that this crate writes no `unsafe` of its own. The
 # version must equal the wasm-bindgen CLI used for the page.
 wasm-bindgen = "=0.2.129"
+
+# A separate entry point keeps the worker and the Playground free of the GUI.
+[[bin]]
+name = "emulator"
+path = "src/gui.rs"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Match the desktop renderer, fonts, model archive and device colors.
+eframe = { version = "=0.32.3", default-features = false, features = ["default_fonts", "glow"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen-futures = "0.4"
+# Event inspection uses the same bounded packet decoder on each platform.
+anyhow = "1"
+base64 = "0.22"
+web-time = "1"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "MediaQueryList", "Window"] }
+rsk-led = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-ui = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 
 [workspace]
 

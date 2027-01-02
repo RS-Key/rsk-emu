@@ -32,29 +32,7 @@ impl<T: Send + 'static> Job<T> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum Tab {
-    #[default]
-    Workspace,
-    Events,
-    Settings,
-    Tests,
-}
-
-impl State {
-    pub fn caption(self) -> (&'static str, egui::Color32) {
-        match self {
-            Self::Starting => ("Starting", SUB),
-            Self::Ready => ("Connected", GOOD),
-            Self::Waiting => ("Awaiting input", AMBER),
-            Self::Disconnected => ("Disconnected", MUTED),
-            Self::Export => ("Exporting", BLUE),
-            Self::External => ("External USB", GOOD),
-            Self::Stopped => ("Stopped", MUTED),
-            Self::Unavailable => ("Unavailable", BAD),
-        }
-    }
-}
+pub(super) use key::enabled;
 
 struct Sample {
     status: Value,
@@ -118,11 +96,6 @@ fn observe(
     })
 }
 
-pub(super) fn enabled(s: &Value, op: &str) -> bool {
-    s["actions"]
-        .as_array()
-        .is_some_and(|a| a.iter().any(|v| v == op))
-}
 // A UI frame can take longer than the LCD transfer. During the first
 // repaint, retry just the preview on this worker without waiting for vsync.
 fn preview_after_touch(

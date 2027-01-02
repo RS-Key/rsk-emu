@@ -147,7 +147,7 @@ pub(super) fn summary(ui: &mut Ui, d: &mut Device, r: Rect) {
         }
     });
 }
-fn device_and_build(ui: &mut Ui, s: &Value) {
+pub(super) fn device_and_build(ui: &mut Ui, s: &Value) {
     let b = &s["build"];
     let input = if s["bootloader"] == true {
         "Disabled in BOOTSEL"
@@ -177,7 +177,7 @@ fn device_and_build(ui: &mut Ui, s: &Value) {
         }
         pair(ui, "Attachment", &value(&s["attachment"]), false);
         if s["bootloader"] == true {
-            let (vid, pid) = profile::BOOTSEL_IDS;
+            let (vid, pid) = state::BOOTSEL_IDS;
             pair(ui, "VID / PID", &format!("{vid:04x} / {pid:04x}"), false);
         } else if let (Some(vid), Some(pid)) = (b["vid"].as_u64(), b["pid"].as_u64()) {
             pair(ui, "VID / PID", &format!("{vid:04x} / {pid:04x}"), false);
@@ -218,6 +218,7 @@ fn device_and_build(ui: &mut Ui, s: &Value) {
     });
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Desktop {
     pub(super) fn key_settings(&mut self, ui: &mut Ui) {
         let Page::Key(path) = &self.page else { return };
