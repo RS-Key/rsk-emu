@@ -16,6 +16,8 @@
 - Use the desktop Focus, Workbench, Timeline and Board only controls in
   the browser. Each virtual board has its own Picoem worker. Saved keys
   stay in this browser, and only one tab can write a key at a time.
+- Press BOOT or Space in Lock mode to confirm a request on RP2350-One
+  and Token2 Pico in the browser. The LCD button wakes the screen.
 - Open RP2350-One, Token2 Pico and Touch LCD images from a release,
   a preview or a local UF2. Check the board before updating a saved key.
 

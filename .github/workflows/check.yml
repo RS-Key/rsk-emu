@@ -259,7 +259,8 @@ jobs:
           cargo install --locked wasm-bindgen-cli --version 0.2.129
           PATH="$binaryen/bin:$PATH" cargo emu web
           node web/test/boot.mjs target/web target/display.uf2
-          node web/test/transport.mjs target/web target/display.uf2
+          nix develop "$src" --no-write-lock-file -c picotool uf2 convert -t elf target/rsk-emu/images/button.elf target/button.uf2
+          node web/test/transport.mjs target/web target/display.uf2 target/button.uf2
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: matrix.runner == 'ubuntu-24.04' && steps.pair.outputs.hit != 'true'
         with:

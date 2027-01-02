@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 RS-Key contributors
 
-//! The display board for a browser tab: what the page's worker calls. Everything
+//! A virtual board for a browser tab: what the page's worker calls. Everything
 //! behind it is ordinary Rust, tested on the host.
 
 mod archive;
@@ -17,19 +17,11 @@ mod finger;
 #[wasm_bindgen]
 pub fn check_board(image: &[u8], expected: &str) -> Result<(), String> {
     let elf = rsk_emu_chip::uf2::parse(image, session::FLASH)?;
-    let contains = |text: &[u8]| {
-        elf.segments
-            .iter()
-            .any(|s| s.data.windows(text.len()).any(|w| w == text))
-    };
-    let found = if contains(b"Token2 PIN+ RSK") {
-        "token2-pico"
-    } else if contains(b"rsk-display/") || contains(b"Protect device menus") {
-        "display"
-    } else if contains(b"RS-Key Firmware") || contains(b"RS-Key FIDO2") {
-        "default"
-    } else {
-        return Err("Cannot identify this RS-Key image.".into());
+    let found = match session::Model::detect(&elf) {
+        Some(session::Model::One) => "default",
+        Some(session::Model::Token2) => "token2-pico",
+        Some(session::Model::Display) => "display",
+        None => return Err("Cannot identify this RS-Key image.".into()),
     };
     if found != expected {
         return Err(format!("This UF2 is for {found}, not {expected}."));

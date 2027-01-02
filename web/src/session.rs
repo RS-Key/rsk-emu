@@ -18,6 +18,31 @@ use super::ctap::Request;
 use super::finger::Pointer;
 use super::host::Host;
 
+pub(super) enum Model {
+    One,
+    Token2,
+    Display,
+}
+
+impl Model {
+    pub(super) fn detect(elf: &Elf) -> Option<Self> {
+        let contains = |text: &[u8]| {
+            elf.segments
+                .iter()
+                .any(|s| s.data.windows(text.len()).any(|w| w == text))
+        };
+        if contains(b"Token2 PIN+ RSK") {
+            Some(Self::Token2)
+        } else if contains(b"rsk-display/") || contains(b"Protect device menus") {
+            Some(Self::Display)
+        } else if contains(b"RS-Key Firmware") || contains(b"RS-Key FIDO2") {
+            Some(Self::One)
+        } else {
+            None
+        }
+    }
+}
+
 /// The board's flash. A UF2 does not say how much the image expects.
 pub const FLASH: usize = MAX_FLASH_SIZE;
 /// While a core runs, the chip-level checks happen every this many steps.
@@ -45,6 +70,7 @@ pub struct Session {
     seed: Vec<u8>,
     flash: Flash,
     chip: Chip,
+    model: Model,
     touch: SharedTouch,
     pointer: Pointer,
     hc: Hc,
@@ -98,6 +124,8 @@ impl Session {
         let hc = Hc::new(chip.usb.clone());
         Ok(Self {
             rom,
+            // Direct users of Board predate board checks and supply LCD firmware.
+            model: Model::detect(&elf).unwrap_or(Model::Display),
             elf,
             seed,
             flash,
@@ -213,7 +241,10 @@ impl Session {
     }
 
     pub fn press_button(&mut self, down: bool) {
-        self.chip.press_wake(down);
+        match self.model {
+            Model::One | Model::Token2 => self.chip.press_bootsel(down),
+            Model::Display => self.chip.press_wake(down),
+        }
     }
 
     pub fn start(&mut self, request: Request, scalar: [u8; 32]) -> Result<(), String> {
