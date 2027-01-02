@@ -46,6 +46,7 @@ test("a release is selected by both board and version", async (t) => {
   const tag = "v0.5.3";
   const asset = { id: 8, name: "rs-key-v0.5.3-default.uf2", ...fixture(body) };
   t.mock.method(globalThis, "fetch", (url) => {
+    if (url === "./firmware.json") return Response.json({});
     if (url.endsWith("/releases")) return Response.json({ releases: [{ tag, assets: [asset] }] });
     assert.match(url, /\/assets\/8\?/);
     return new Response(body);
@@ -56,4 +57,20 @@ test("a release is selected by both board and version", async (t) => {
   await assert.rejects(load({ ...request, board:"token2-pico" }), /No release/);
   asset.size--;
   await assert.rejects(load(request), /exceeds/);
+});
+
+test("the bundled release remains selectable before the mirror catches up", async (t) => {
+  const image = new Uint8Array([0x42,0x53]);
+  const tag = "v0.5.3";
+  const name = "rs-key-v0.5.3-display.uf2";
+  const asset = { id: 8, name, tag, bundled: true, ...fixture(image) };
+  t.mock.method(globalThis, "fetch", (url) => {
+    if (url === "./firmware.json") return Response.json({ display: asset });
+    if (url === "./" + name) return new Response(image);
+    assert.fail("Unexpected network request for a bundled image");
+  });
+  const request = { board: "display", source: "release", ref: tag };
+  assert.deepEqual((await load(request)).bytes, image);
+  asset.sha256 = "0".repeat(64);
+  await assert.rejects(load(request), /checksum/);
 });

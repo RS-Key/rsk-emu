@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2027 RS-Key contributors
+
+name: Emulator Pages
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency: pages
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: 1.99.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Fetch the bundled board images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.5.3 --repo RS-Key/RS-Key --dir "$RUNNER_TEMP/firmware" \
+            -p rs-key-v0.5.3-default.uf2 -p rs-key-v0.5.3-display.uf2 -p rs-key-v0.5.3-token2-pico.uf2
+      - name: Build the interface and the Picoem worker
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown
+          src=$(python3 packaging/firmware.py)
+          binaryen=$(nix build --no-link --print-out-paths --impure --expr \
+            "let pkgs=import (builtins.getFlake \"$src\").inputs.nixpkgs {system=builtins.currentSystem;}; in pkgs.binaryen")
+          cargo install --locked wasm-bindgen-cli --version 0.2.129
+          RSK_EMU_WEB_FIRMWARE="$RUNNER_TEMP/firmware" PATH="$binaryen/bin:$PATH" cargo emu web
+      - name: Boot the release and verify the site
+        run: |
+          node --test web/test/*.test.mjs
+          node web/test/boot.mjs target/web target/web/rs-key-v0.5.3-display.uf2
+          node web/test/transport.mjs target/web target/web/*.uf2
+          install -Dm644 web/security.txt target/web/.well-known/security.txt
+          python3 scripts/check_pages.py target/web
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          path: target/web
+          include-hidden-files: true
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

@@ -66,8 +66,11 @@ export async function load({ board, source, ref, local }, unpack) {
     }
     return { name: `Preview ${ref} · ${build.commitSha.slice(0, 8)}`, bytes: await verify(data, asset), board };
   }
+  valid(source === "builtin" || source === "release", "Unknown firmware source.");
+  const pinned = (await json("./firmware.json"))[board];
+  const bundled = pinned?.bundled === true && (source === "builtin" || pinned.tag === ref);
   let asset;
-  if (source === "release") {
+  if (source === "release" && !bundled) {
     valid(/^v\d+\.\d+\.\d+$/.test(ref), "Enter a release tag such as v0.5.3.");
     const list = await json(API + "releases");
     const release = list.releases.find((r) => r.tag === ref);
@@ -75,13 +78,12 @@ export async function load({ board, source, ref, local }, unpack) {
     valid(found, "No release image for this board and tag.");
     asset = { ...file(found, MAX_FILE), tag: ref };
   } else {
-    valid(source === "builtin", "Unknown firmware source.");
-    asset = file((await json("./firmware.json"))[board], MAX_FILE);
+    asset = file(pinned, MAX_FILE);
   }
   const { tag, name, size, id, sha256 } = asset;
   valid(Number.isSafeInteger(id) && name === `rs-key-${tag}-${board}.uf2` &&
         /^v\d+\.\d+\.\d+$/.test(tag), "Invalid release asset.");
-  const url = asset.bundled && source === "builtin" ? "./" + name :
+  const url = bundled ? "./" + name :
     API + "assets/" + id + "?" + new URLSearchParams({ name, tag, size, sha256 });
   return { name, bytes: await verify(await bytes(url, size), asset), board };
 }
