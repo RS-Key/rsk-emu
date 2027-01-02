@@ -8,10 +8,11 @@ import re
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT / "skills" / "rsk-emu"
 
 
 def test_documentation_links():
-    pages = ROOT.glob("*.md")
+    pages = [*ROOT.glob("*.md"), *ROOT.glob("chip/*.md"), *SKILL.rglob("*.md")]
     sections = {}
     links = []
     for page in pages:
@@ -23,6 +24,8 @@ def test_documentation_links():
             url = urlsplit(target)
             if not url.scheme and not url.netloc:
                 path = (page.parent / unquote(url.path)).resolve() if url.path else page
+                if page.is_relative_to(SKILL):
+                    assert path.is_relative_to(SKILL), f"{page.name} needs {target} outside the skill"
                 links.append((page, target, path, unquote(url.fragment)))
     broken = [f"{page.relative_to(ROOT)} -> {target}" for page, target, path, fragment in links
               if not path.is_relative_to(ROOT) or not path.exists()

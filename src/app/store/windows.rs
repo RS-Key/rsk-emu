@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 pub(in crate::app) fn restrict(path: &Path) -> Result<()> {
     let win = std::env::var_os("SystemRoot").context("missing Windows directory")?;
     let grant = format!("*{}:F", user_sid()?);
-    let status = Command::new(PathBuf::from(win).join(r"System32\icacls.exe"))
+    let status = crate::child::command(PathBuf::from(win).join(r"System32\icacls.exe"))
         .arg(path)
         .args(["/inheritance:r", "/grant:r", &grant])
         .output()?;
@@ -44,15 +44,16 @@ fn private_directory(path: &Path, checked: &OnceLock<PathBuf>) -> Result<()> {
     // Apply the owner and protected DACL at creation, before another process
     // can open the directory. CreateDirectory leaves an existing ACL untouched.
     let win = std::env::var_os("SystemRoot").context("missing Windows directory")?;
-    let result =
-        Command::new(PathBuf::from(win).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
-            .env_remove("PSModulePath")
-            .env("RSK_ACL_PATH", path)
-            .args([
-                "-NonInteractive",
-                "-NoProfile",
-                "-Command",
-                r"
+    let result = crate::child::command(
+        PathBuf::from(win).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+    )
+    .env_remove("PSModulePath")
+    .env("RSK_ACL_PATH", path)
+    .args([
+        "-NonInteractive",
+        "-NoProfile",
+        "-Command",
+        r"
             $ErrorActionPreference = 'Stop'
             $PSModuleAutoLoadingPreference = 'None'
             $dir = $env:RSK_ACL_PATH
@@ -75,8 +76,8 @@ fn private_directory(path: &Path, checked: &OnceLock<PathBuf>) -> Result<()> {
             }
             exit 0
         ",
-            ])
-            .output()?;
+    ])
+    .output()?;
     match result.status.code() {
         Some(0) => {}
         Some(10) => bail!("use a private library with a trusted owner"),

@@ -13,11 +13,19 @@ use rp2350_emu::peripherals::apply_alias_rmw;
 use rp2350_emu::{MmioCtx, MmioDevice};
 
 use super::Log;
+#[path = "otp_locks.rs"]
+mod locks;
+#[path = "otp_sbpi.rs"]
+mod sbpi;
+pub use sbpi::{Event, Fault, Phase};
 
 pub const OTP_BASE: u32 = 0x4012_0000;
 pub const OTP_DATA_BASE: u32 = 0x4013_0000;
 pub const OTP_DATA_MOUNT_SIZE: u32 = 0x1_0000;
 pub const ROWS: usize = 4096;
+
+const BOOTDIS_NOW: u32 = 1;
+const BOOTDIS_NEXT: u32 = 2;
 
 pub const CHIPID0_ROW: usize = 0x000;
 pub const CRIT0_ROW: usize = 0x038;
@@ -87,13 +95,14 @@ pub struct OtpCore {
     archsel: u32,
     bootdis: u32,
     other: BTreeMap<u32, u32>,
-    sbpi_wdata: [u32; 4],
-    sbpi_rdata: [u32; 4],
-    sbpi_status: u32,
-    dap: [u8; 64],
-    pmc: [u8; 64],
-    /// (cycle, row, before, after) of every fuse burn this run.
-    pub burns: Vec<(u64, usize, u32, u32)>,
+    keys: locks::Keys,
+    bridge: sbpi::Bridge,
+    injection: Option<(usize, Fault)>,
+    read_fault: Option<usize>,
+    events: Vec<Event>,
+    lost: u64,
+    /// Changed rows only. Never copy programmed values to the trace.
+    pub burns: Vec<(u64, usize)>,
     pub denied_reads: u64,
     pub faults: u64,
     first_read: std::collections::HashSet<(usize, u8)>,
@@ -132,11 +141,12 @@ impl OtpCore {
             archsel: 0,
             bootdis: 0,
             other: BTreeMap::new(),
-            sbpi_wdata: [0; 4],
-            sbpi_rdata: [0; 4],
-            sbpi_status: 0,
-            dap: [0; 64],
-            pmc: [0; 64],
+            keys: Default::default(),
+            bridge: Default::default(),
+            injection: None,
+            read_fault: None,
+            events: Vec::new(),
+            lost: 0,
             burns: Vec::new(),
             denied_reads: 0,
             faults: 0,
@@ -145,6 +155,32 @@ impl OtpCore {
         };
         c.power_up();
         c
+    }
+
+    pub(crate) fn restore_volatile(&mut self, old: &Self, keep_locks: bool, latch: bool) {
+        if keep_locks {
+            self.sw_lock = old.sw_lock;
+            self.critical = old.critical;
+            self.key_valid = old.key_valid;
+            self.keys = old.keys.clone();
+            self.usr = old.usr;
+            self.bridge = old.bridge.clone();
+            self.debugen = old.debugen;
+            self.debugen_lock = old.debugen_lock;
+            self.archsel = old.archsel;
+            self.other.clone_from(&old.other);
+            self.injection = old.injection;
+            self.read_fault = old.read_fault;
+        }
+        self.bootdis = old.bootdis;
+        if latch {
+            self.latch_bootdis_on_core_power_down();
+        }
+    }
+
+    /// Apply just the OTP BOOTDIS latch effect of core power down.
+    pub fn latch_bootdis_on_core_power_down(&mut self) {
+        self.bootdis = (self.bootdis & BOOTDIS_NOW) | ((self.bootdis & BOOTDIS_NEXT) >> 1);
     }
 
     /// The OTP power-up sequence: critical flags, key validity and the
@@ -161,26 +197,13 @@ impl OtpCore {
             }
         }
         for page in 0..64 {
-            let lock0 = vote3(self.rows[PAGE0_LOCK0_ROW + 2 * page]);
-            let lock1 = vote3(self.rows[PAGE0_LOCK0_ROW + 2 * page + 1]);
-            let mut s = lock1 & 3;
-            let mut ns = (lock1 >> 2) & 3;
-            // A registered key that has not been entered (keys are never
-            // entered here) gates the page to NO_KEY_STATE.
-            let (key_r, key_w) = ((lock0 >> 3) & 7, lock0 & 7);
-            let registered = |k: u32| k != 0 && self.key_valid & (1 << k) != 0;
-            if registered(key_r) {
-                let st = if lock0 & 0x40 != 0 { 3 } else { 1 };
-                s = s.max(st);
-                ns = ns.max(st);
-            } else if registered(key_w) {
-                s = s.max(1);
-                ns = ns.max(1);
-            }
-            self.sw_lock[page] = s | (ns << 2);
+            self.sw_lock[page] = vote3(self.rows[PAGE0_LOCK0_ROW + 2 * page + 1]) & 15;
         }
+        self.keys.load(&self.rows, self.key_valid);
         self.usr = 1;
-        self.sbpi_status = 0;
+        self.bridge = Default::default();
+        self.injection = None;
+        self.read_fault = None;
     }
 
     #[cfg(test)]
@@ -200,10 +223,22 @@ impl OtpCore {
             .push((cycle, format!("OTP: {text}")));
     }
 
-    /// Whether a Secure read of `row` is permitted.
-    fn readable(&self, row: usize) -> bool {
-        let page = row / 64;
-        page >= 62 || self.sw_lock[page] & 3 < 2
+    fn check_read(&mut self, row: usize, guarded: bool, ctx: &mut MmioCtx) -> bool {
+        if !self.readable(row, ctx.nonsecure) {
+            self.denied_reads += 1;
+            self.bridge.intr |= if ctx.nonsecure { 16 } else { 8 };
+            if !guarded {
+                return false;
+            }
+        } else if guarded && self.read_fault == Some(row) {
+            self.read_fault = None;
+        } else {
+            return true;
+        }
+        self.faults += 1;
+        self.event(ctx.cycle, ctx.master, row, Phase::ReadFault);
+        ctx.bus_fault();
+        false
     }
 
     fn seen(&mut self, row: usize, view: u8, cycle: u64) {
@@ -218,7 +253,8 @@ impl OtpCore {
         let view = (offset >> 14) as u8; // 0 ECC, 1 raw, 2 ECC guarded, 3 raw guarded
         let guarded = view >= 2;
         let off = offset & 0x3FFF;
-        if self.usr & 1 == 0 {
+        if self.usr != 1 {
+            self.bridge.intr |= 4;
             // DCTRL clear: the USER interface belongs to SBPI.
             self.faults += 1;
             ctx.bus_fault();
@@ -227,16 +263,12 @@ impl OtpCore {
         if view & 1 == 1 {
             let row = (off / 4) as usize;
             self.seen(row, view, ctx.cycle);
-            let v = if self.readable(row) {
-                self.rows[row] & 0xFF_FFFF
+            let v = if self.check_read(row, guarded, ctx) {
+                self.rows[row] & 0xff_ffff
+            } else if guarded {
+                0
             } else {
-                self.denied_reads += 1;
-                if guarded {
-                    self.faults += 1;
-                    ctx.bus_fault();
-                    return 0;
-                }
-                0xFFFF_FFFF
+                u32::MAX
             };
             return v >> ((offset & 3) * 8);
         }
@@ -250,14 +282,8 @@ impl OtpCore {
                 break;
             }
             self.seen(row, view, ctx.cycle);
-            if !self.readable(row) {
-                self.denied_reads += 1;
-                if guarded {
-                    self.faults += 1;
-                    ctx.bus_fault();
-                    return 0;
-                }
-                return 0xFFFF_FFFF;
+            if !self.check_read(row, guarded, ctx) {
+                return if guarded { 0 } else { u32::MAX };
             }
             let (d, ecc) = ecc_decode(self.rows[row]);
             if ecc == Ecc::Uncorrectable && guarded {
@@ -273,74 +299,11 @@ impl OtpCore {
         v
     }
 
-    fn sbpi_exec(&mut self, instr: u32, cycle: u64) {
-        let is_wr = instr & (1 << 29) != 0;
-        let has_payload = instr & (1 << 28) != 0;
-        let size_m1 = (instr >> 24) & 0xF;
-        let target = (instr >> 16) & 0xFF;
-        let cmd = (instr >> 8) & 0xFF;
-        let wdata = if size_m1 == 0 {
-            instr & 0xFF
-        } else {
-            self.sbpi_wdata[0] & 0xFF
-        };
-        const TARGET_DAP: u32 = 0x02;
-        const TARGET_PMC: u32 = 0x3A;
-        if self.usr & 1 != 0 {
-            self.note(
-                cycle,
-                format!("SBPI instruction {instr:#010x} with USR.DCTRL set"),
-            );
-        }
-        match (is_wr, has_payload) {
-            (true, true) if cmd & 0xC0 == 0xC0 => {
-                let reg = (cmd & 0x3F) as usize;
-                match target {
-                    TARGET_DAP => self.dap[reg] = wdata as u8,
-                    TARGET_PMC => self.pmc[reg] = wdata as u8,
-                    _ => self.note(cycle, format!("SBPI write to unknown target {target:#x}")),
-                }
-            }
-            (false, true) if cmd & 0xC0 == 0x80 => {
-                let reg = (cmd & 0x3F) as usize;
-                // PMC CTRL_STATUS bit 7 is "busy": programming here is
-                // instant, so it always reads idle.
-                self.sbpi_rdata[0] = match target {
-                    TARGET_DAP => self.dap[reg] as u32,
-                    TARGET_PMC if reg == 0x3F => 0,
-                    TARGET_PMC => self.pmc[reg] as u32,
-                    _ => 0,
-                };
-                self.sbpi_status |= 1; // RDATA_VLD
-            }
-            (true, false) if target == TARGET_PMC && cmd == 0x01 => {
-                // START: program the row the DAP holds.
-                let row = (self.dap[0x3C] as usize | ((self.dap[0x3D] as usize) << 8)) & (ROWS - 1);
-                let data = self.dap[0x00] as u32
-                    | (self.dap[0x01] as u32) << 8
-                    | (self.dap[0x20] as u32) << 16;
-                let before = self.rows[row];
-                self.rows[row] |= data;
-                self.burns.push((cycle, row, before, self.rows[row]));
-                self.note(
-                    cycle,
-                    format!(
-                        "burn row {row:#05x}: {before:#08x} -> {:#08x}",
-                        self.rows[row]
-                    ),
-                );
-            }
-            (true, false) if target == TARGET_PMC && cmd == 0x02 => {} // STOP
-            _ => self.note(cycle, format!("unmodelled SBPI instruction {instr:#010x}")),
-        }
-        self.sbpi_status |= 1 << 4; // INSTR_DONE
-    }
-
     fn ctrl_read(&mut self, offset: u32) -> u32 {
         match offset & !3 {
             o @ 0x000..=0x0FC => self.sw_lock[(o / 4) as usize],
-            o @ 0x114..=0x120 => std::mem::take(&mut self.sbpi_rdata[((o - 0x114) / 4) as usize]),
-            0x124 => self.sbpi_status,
+            o @ 0x114..=0x120 => std::mem::take(&mut self.bridge.rdata[((o - 0x114) / 4) as usize]),
+            0x124 => self.bridge.status,
             0x128 => self.usr,
             0x12C => 0x0F,      // DBG: PSM_DONE | BOOT_DONE | ROSC_UP_SEEN | ROSC_UP
             0x138..=0x144 => 0, // CRT_KEY_Wn: write-only
@@ -351,11 +314,22 @@ impl OtpCore {
             0x158 => self.archsel,
             0x15C => 0, // ARCHSEL_STATUS: both Arm
             0x160 => self.bootdis,
+            0x164 => self.bridge.intr,
+            0x168 => self.bridge.inte,
+            0x16c => self.bridge.intf,
+            0x170 => self.bridge.masked(),
             o => *self.other.get(&o).unwrap_or(&0),
         }
     }
 
-    fn ctrl_write(&mut self, offset: u32, value: u32, alias: u32, cycle: u64) {
+    fn ctrl_write(
+        &mut self,
+        offset: u32,
+        value: u32,
+        alias: u32,
+        cycle: u64,
+        master: Option<rp2350_emu::observe::Master>,
+    ) {
         let rmw = |old: u32| {
             let mut v = old;
             apply_alias_rmw(&mut v, value, alias);
@@ -368,6 +342,7 @@ impl OtpCore {
                 let before = self.sw_lock[i];
                 self.sw_lock[i] |= rmw(before) & 0xF;
                 if self.sw_lock[i] != before {
+                    self.event(cycle, master, i * 64, Phase::Locked);
                     self.note(
                         cycle,
                         format!("SW_LOCK{i} {before:#x} -> {:#x}", self.sw_lock[i]),
@@ -377,12 +352,28 @@ impl OtpCore {
             0x100 => {
                 let v = rmw(0);
                 if v & (1 << 30) != 0 {
-                    self.sbpi_exec(v, cycle);
+                    self.bridge.dispatch(v, self.usr, master);
                 }
             }
-            o @ 0x104..=0x110 => self.sbpi_wdata[((o - 0x104) / 4) as usize] = rmw(0),
-            0x124 => self.sbpi_status &= !value, // W1C
-            0x128 => self.usr = rmw(self.usr) & 0x11,
+            o @ 0x104..=0x110 => {
+                let w = &mut self.bridge.wdata[((o - 0x104) / 4) as usize];
+                *w = rmw(*w);
+            }
+            0x124 => self.bridge.status &= !(value & 0x111),
+            0x128 => {
+                self.usr = rmw(self.usr) & 0x11;
+                if self.usr != 0
+                    && let Some((row, source)) = self.bridge.cancel()
+                {
+                    self.bridge.intr |= 2;
+                    self.event(cycle, source, row, Phase::Interrupted);
+                }
+            }
+            o @ 0x138..=0x144 => self.keys.enter(((o - 0x138) / 4) as usize, rmw(0)),
+            0x164 => self.bridge.intr &= !(value & 0x1e),
+            0x168 => self.bridge.inte = rmw(self.bridge.inte) & 31,
+            0x16c => self.bridge.intf = rmw(self.bridge.intf) & 31,
+            0x170 => {}
             0x150 => {
                 let v = rmw(self.debugen) & 0x10F;
                 self.debugen = (v & !self.debugen_lock) | (self.debugen & self.debugen_lock);
@@ -392,7 +383,7 @@ impl OtpCore {
             0x160 => {
                 // BOOTDIS: NOW is W1C, NEXT sets.
                 let v = rmw(self.bootdis);
-                self.bootdis = (self.bootdis & !(value & 1)) | (v & 2);
+                self.bootdis = (self.bootdis & !(value & BOOTDIS_NOW)) | (v & BOOTDIS_NEXT);
             }
             o => {
                 let old = *self.other.get(&o).unwrap_or(&0);
@@ -410,15 +401,39 @@ pub struct OtpCtrl(pub SharedOtp);
 pub struct OtpData(pub SharedOtp);
 
 impl MmioDevice for OtpCtrl {
-    fn read(&mut self, offset: u32, _size: u8, _ctx: &mut MmioCtx) -> u32 {
+    fn tick(&mut self, clocks: u32, ctx: &mut MmioCtx) {
+        let mut otp = self.0.lock().unwrap();
+        otp.advance(clocks, ctx.cycle);
+        if otp.bridge.masked() != 0 {
+            ctx.raise_irqs |= 1 << 38;
+        }
+    }
+    fn read(&mut self, offset: u32, _size: u8, ctx: &mut MmioCtx) -> u32 {
+        if ctx.nonsecure && matches!(offset,0x100..=0x12b | 0x164..=0x173) {
+            ctx.bus_fault();
+            return 0;
+        }
         self.0.lock().unwrap().ctrl_read(offset) >> ((offset & 3) * 8)
     }
-    fn write(&mut self, offset: u32, value: u32, _size: u8, alias: u32, ctx: &mut MmioCtx) {
-        let v = value << ((offset & 3) * 8);
+    fn write(&mut self, offset: u32, value: u32, size: u8, alias: u32, ctx: &mut MmioCtx) {
+        // APB narrow writes replicate over the full register (DS-3 §2.1).
+        let mut v = match size {
+            1 => (value & 255) * 0x01010101,
+            2 => (value & 65535) * 0x10001,
+            _ => value,
+        };
+        if ctx.nonsecure {
+            // DS-3 Table 1452. No NS SBPI or debug control model.
+            if offset >= 0x100 {
+                ctx.bus_fault();
+                return;
+            }
+            v &= 0xc;
+        }
         self.0
             .lock()
             .unwrap()
-            .ctrl_write(offset, v, alias, ctx.cycle);
+            .ctrl_write(offset, v, alias, ctx.cycle, ctx.master);
     }
 }
 
@@ -426,11 +441,9 @@ impl MmioDevice for OtpData {
     fn read(&mut self, offset: u32, size: u8, ctx: &mut MmioCtx) -> u32 {
         self.0.lock().unwrap().data_read(offset, size, ctx)
     }
-    fn write(&mut self, offset: u32, value: u32, _size: u8, _alias: u32, ctx: &mut MmioCtx) {
-        self.0.lock().unwrap().note(
-            ctx.cycle,
-            format!("ignored data-aperture write {value:#x} at +{offset:#x}"),
-        );
+    fn write(&mut self, _: u32, _: u32, _: u8, _: u32, ctx: &mut MmioCtx) {
+        self.0.lock().unwrap().faults += 1;
+        ctx.bus_fault();
     }
 }
 
@@ -438,12 +451,14 @@ impl MmioDevice for OtpData {
 // Backing file
 // ---------------------------------------------------------------------------
 
-/// A fresh part: blank, except the factory chip ID (ECC rows) — the serial
-/// the firmware derives from `get_chipid`, in little-endian byte order.
+/// Synthetic chip ID and DS-3 §13.5.5 factory locks. Existing images load verbatim.
 pub fn factory_rows(serial: [u8; 8]) -> Vec<u32> {
     let mut rows = vec![0u32; ROWS];
     for (i, pair) in serial.chunks(2).enumerate() {
         rows[CHIPID0_ROW + i] = ecc_encode(u16::from_le_bytes([pair[0], pair[1]]));
+    }
+    for (page, lock) in [(0, 0x15), (1, 4), (2, 4), (62, 4), (63, 0x14)] {
+        rows[PAGE0_LOCK0_ROW + page * 2 + 1] = lock * 0x010101;
     }
     rows
 }
@@ -477,3 +492,11 @@ pub fn save_rows(path: &Path, rows: &[u32]) -> Result<(), String> {
 #[cfg(test)]
 #[path = "otp_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "otp_sbpi_tests.rs"]
+mod sbpi_tests;
+
+#[cfg(test)]
+#[path = "otp_lock_tests.rs"]
+mod lock_tests;

@@ -49,7 +49,7 @@ fn choose(kind: Kind) -> std::io::Result<std::process::Output> {
             "$d=New-Object Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }"
         }
     };
-    Command::new("powershell.exe").args(["-NoProfile","-STA","-Command",
+    crate::child::command("powershell.exe").args(["-NoProfile","-STA","-Command",
         &format!("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); Add-Type -AssemblyName System.Windows.Forms; {dialog}")]).output()
 }
 #[cfg(not(any(windows, target_os = "macos")))]

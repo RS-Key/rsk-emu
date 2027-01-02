@@ -3,6 +3,8 @@
 
 use serde_json::Value;
 
+pub(super) const BOOTSEL_IDS: (u16, u16) = (0x2e8a, 0x000f);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum State {
     Starting,

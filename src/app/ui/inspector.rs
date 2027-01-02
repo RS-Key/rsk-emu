@@ -3,7 +3,7 @@
 
 mod exchange;
 mod monitor;
-mod packet;
+pub(super) mod packet;
 mod stream;
 mod timeline;
 use super::*;
@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 
 const HISTORY: usize = 512;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) enum RecordingAction {
     Open,
     Close,
@@ -47,6 +48,7 @@ impl Inspector {
             self.reveal();
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_report(path: &Path) -> Result<Self> {
         let mut data = report::load(path)?;
         let mut rows: VecDeque<Value> = serde_json::from_value(data["events"].take())?;
@@ -92,6 +94,7 @@ impl Inspector {
     pub fn len(&self) -> usize {
         self.rows.len()
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn last_cycle(&self) -> Option<&Value> {
         self.rows
             .iter()
@@ -228,6 +231,18 @@ impl Inspector {
         {
             self.selected = self.indices.first().copied();
             self.reveal = true;
+        }
+    }
+    pub(super) fn exchange_after(&mut self, after: u64) {
+        if let Some(index) = self.rows.iter().rposition(|r| {
+            r["event"] == "usb-response" && r["request_seq"].as_u64().is_some_and(|seq| seq > after)
+        }) {
+            self.applet = None;
+            self.category = None;
+            self.filter.clear();
+            self.dirty = true;
+            self.select(index);
+            self.reveal();
         }
     }
     fn select(&mut self, index: usize) {
@@ -469,6 +484,7 @@ impl Inspector {
     const OPEN_WIDTH: f32 = 138.;
     const CLOSE_WIDTH: f32 = 34.;
     const RECORDING_ACTIONS: f32 = Self::OPEN_WIDTH + 8. + Self::CLOSE_WIDTH;
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn recording(&mut self, ui: &mut Ui) -> Option<RecordingAction> {
         let actions = tail(
             inset(row(ui.max_rect(), 6., 34.), 16.),
@@ -734,6 +750,7 @@ fn event_row(ui: &Ui, r: Rect, v: Option<&Value>) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn events(
     address: &Path,
     session: &str,

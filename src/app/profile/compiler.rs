@@ -33,35 +33,17 @@ pub fn tools(backend: Backend) -> Vec<&'static str> {
     }
     list
 }
-pub fn program(name: &str) -> Result<PathBuf> {
-    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .filter(|p| p.is_absolute())
-        .map(|p| p.join(&file))
-        .find(|p| {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                p.metadata()
-                    .is_ok_and(|st| st.is_file() && st.permissions().mode() & 0o111 != 0)
-            }
-            #[cfg(not(unix))]
-            {
-                p.is_file()
-            }
-        })
-        .with_context(|| format!("install {name} and check PATH"))
-}
-pub fn inspect(name: &str) -> Result<String> {
+mod tool;
+pub(super) use tool::Tool;
+
+pub fn inspect(name: &str, tool: &Tool) -> Result<String> {
     if name == "flip-link" {
-        return Ok(format!("sha256 {}", digest(program(name)?)?));
+        return Ok(format!("sha256 {}", digest(&tool.path)?));
     }
-    let path = program(name)?;
     if name == build_env::ARM_GCC {
-        build_env::check_gateway(&path)?;
+        build_env::check_gateway(tool.command())?;
     }
-    let mut cmd = Command::new(path);
-    cmd.env("RUSTUP_AUTO_INSTALL", "0");
+    let mut cmd = tool.command();
     match name {
         "picotool" => {
             cmd.arg("version");
@@ -129,8 +111,8 @@ mod tests;
 
 pub fn check_target(backend: Backend) -> Result<()> {
     let t = target(backend);
-    let out = Command::new(program("rustc")?)
-        .env("RUSTUP_AUTO_INSTALL", "0")
+    let out = Tool::find("rustc")?
+        .command()
         .args(["--print", "target-libdir", "--target", t])
         .output()?;
     ensure!(
@@ -145,7 +127,7 @@ pub fn check_target(backend: Backend) -> Result<()> {
 pub fn fingerprint(backend: Backend) -> Result<Value> {
     let mut v = json!({});
     for tool in tools(backend) {
-        v[tool] = json!(inspect(tool)?)
+        v[tool] = json!(inspect(tool, &Tool::find(tool)?)?)
     }
     check_target(backend)?;
     Ok(v)
@@ -161,16 +143,18 @@ fn run(c: &mut Command, what: &str) -> Result<()> {
     );
     Ok(())
 }
-pub fn cargo(args: &NewKey, root: &Path, operation: &str) -> Command {
-    let mut cmd = Command::new("cargo");
+pub fn cargo(args: &NewKey, root: &Path, operation: &str) -> Result<Command> {
+    Ok(cargo_command(&Tool::find("cargo")?, args, root, operation))
+}
+
+fn cargo_command(tool: &Tool, args: &NewKey, root: &Path, operation: &str) -> Command {
+    let mut cmd = tool.command();
     cmd.current_dir(root).arg(operation);
     if args.backend == Backend::Native {
         cmd.arg("--locked").args(["--target", target(args.backend)]);
     }
     if args.offline {
-        cmd.env("RUSTUP_AUTO_INSTALL", "0")
-            .env("CARGO_NET_OFFLINE", "true")
-            .arg("--offline");
+        cmd.env("CARGO_NET_OFFLINE", "true").arg("--offline");
     }
     build_env::reset(&mut cmd);
     cmd
@@ -180,7 +164,7 @@ pub fn compile(args: &NewKey, root: &Path, plan: &Value, id: &str) -> Result<Pat
     let board = plan["board"].as_str().context("missing board")?;
     let features: Vec<String> = serde_json::from_value(plan["features"].clone())?;
     if args.backend == Backend::Native {
-        let mut cmd = cargo(args, root, "build");
+        let mut cmd = cargo(args, root, "build")?;
         cmd.args([
             "--release",
             "--manifest-path",
@@ -224,8 +208,9 @@ fn firmware(
         ns_probes: vec![],
         partition: true,
     };
+    let tool = Tool::find("cargo")?;
     Ok(compose::compose(plan, |query| {
-        let mut cmd = cargo(args, root, if query { "tree" } else { "build" });
+        let mut cmd = cargo_command(&tool, args, root, if query { "tree" } else { "build" });
         if board != "default" {
             cmd.env("FLASH_SIZE", "16M").env("LED_KIND", "none");
         }

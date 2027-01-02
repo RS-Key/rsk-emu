@@ -32,6 +32,16 @@ impl BootRam {
         }
     }
 
+    pub(crate) fn restore(&mut self, old: &Self, ram: bool, locks: bool) {
+        if ram {
+            self.ram.copy_from_slice(&old.ram);
+        }
+        if locks {
+            self.write_once = old.write_once;
+            self.claimed = old.claimed;
+        }
+    }
+
     fn read32(&self, offset: usize) -> u32 {
         u32::from_le_bytes([
             self.ram[offset],

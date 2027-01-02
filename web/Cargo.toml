@@ -5,7 +5,7 @@
 # emulator keeps a lock file without the JavaScript bindings.
 [package]
 name = "rsk-emu-web"
-version = "0.1.0"
+version = "0.1.3"
 license = "AGPL-3.0-only"
 edition = "2024"
 publish = false
@@ -14,15 +14,51 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+# Share the desktop source of random bytes with CTAPHID INIT in the Web Worker.
+getrandom = { version = "0.4.3", features = ["wasm_js"] }
 rsk-emu-chip = { path = "../chip" }
-rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-fido = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-secret = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-usb = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
+rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-fido = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-secret = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-usb = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+# Preview API responses are tar.zst. Decode in the worker without a native library.
+ruzstd = "0.9.1"
 minicbor = { version = "2.3", features = ["std"] }
 # The JavaScript boundary, so that this crate writes no `unsafe` of its own. The
 # version must equal the wasm-bindgen CLI used for the page.
 wasm-bindgen = "=0.2.129"
+
+# A separate entry point keeps the worker and the Playground free of the GUI.
+[[bin]]
+name = "emulator"
+path = "src/gui.rs"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Match the desktop renderer, fonts, model archive and device colors.
+eframe = { version = "=0.32.3", default-features = false, features = ["default_fonts", "glow"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen-futures = "0.4"
+# Event inspection uses the same bounded packet decoder on each platform.
+anyhow = "1"
+base64 = "0.22"
+# Requests verifies the original signed bytes locally. Reuse the pinned
+# curve implementations, URL parser and raw deflate codec in the lockfile.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p521 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+k256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+cx448 = { version = "=0.2.0", default-features = false, features = ["zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+url = "2"
+# Decode the leaf SPKI separately from evaluating certificate trust.
+der = { version = "0.8", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+web-time = "1"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "MediaQueryList", "Window"] }
+rsk-led = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-ui = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 
 [workspace]
 
@@ -39,6 +75,6 @@ panic = "abort"
 # The device's own vendored curves, as in the root workspace. They need 32-bit
 # limbs on a 32-bit target, so a wasm32 build sets `--cfg cpubits="32"`.
 [patch.crates-io]
-crypto-bigint = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-p256 = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-p384 = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
+crypto-bigint = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+p256 = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+p384 = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }

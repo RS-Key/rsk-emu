@@ -12,16 +12,9 @@ use super::link::{Event, Link};
 
 // A CTAPHID INIT reply must echo this channel request's challenge.
 fn challenge() -> Result<[u8; 8], String> {
-    use wasm_bindgen::prelude::*;
-
-    #[wasm_bindgen]
-    extern "C" {
-        #[wasm_bindgen(catch, js_namespace = crypto, js_name = getRandomValues)]
-        fn fill(bytes: &mut [u8]) -> Result<(), JsValue>;
-    }
-    let mut bytes = [0; 8];
-    fill(&mut bytes).map_err(|_| "Web Crypto could not start a FIDO channel".to_owned())?;
-    Ok(bytes)
+    getrandom::u64()
+        .map(u64::to_le_bytes)
+        .map_err(|_| "Web Crypto could not start a FIDO channel".to_owned())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -49,6 +42,7 @@ pub struct Packet {
 }
 
 pub struct Host {
+    pub direct: super::direct::Direct,
     pub packets: std::collections::VecDeque<Packet>,
     pub shared: Option<rsk_secret::Secret<[u8; 64]>>,
     command: u8,
@@ -63,6 +57,7 @@ pub struct Host {
 impl Default for Host {
     fn default() -> Self {
         Self {
+            direct: Default::default(),
             packets: Default::default(),
             shared: None,
             command: 0,
@@ -101,7 +96,7 @@ impl Host {
         let Stage::Ready(link) = &self.stage else {
             return Err("the key is not connected yet".into());
         };
-        if self.ceremony.is_some() || self.outcome.is_some() {
+        if self.direct.busy() || self.ceremony.is_some() || self.outcome.is_some() {
             return Err("the key is busy with another request".into());
         }
         let (ceremony, first) = Ceremony::begin(r, scalar);
@@ -121,8 +116,20 @@ impl Host {
         Ok(())
     }
 
+    pub fn exchange(&mut self, hc: &mut Hc, apdu: bool, data: &[u8]) -> Result<(), String> {
+        let Stage::Ready(link) = &self.stage else {
+            return Err("Key is offline".into());
+        };
+        if self.ceremony.is_some() || self.outcome.is_some() {
+            return Err("Key is busy".into());
+        }
+        self.direct.start(link, hc, apdu, data)
+    }
+
     pub fn cancel(&self, hc: &mut Hc) {
-        if let (Stage::Ready(link), Some(_)) = (&self.stage, &self.ceremony) {
+        if let Stage::Ready(link) = &self.stage
+            && (self.ceremony.is_some() || self.direct.hid())
+        {
             link.cancel(hc);
         }
     }
@@ -131,7 +138,12 @@ impl Host {
     pub fn unplugged(&mut self) {
         let outcome = self.outcome.take();
         let ran = self.ceremony.is_some();
+        let interrupted = self.direct.busy();
         *self = Self::default();
+        if interrupted {
+            self.direct
+                .finish(Err("Key restarted during exchange".into()));
+        }
         self.outcome = if ran {
             Some(Err(Refused::Lost("the key restarted".into())))
         } else {
@@ -150,19 +162,26 @@ impl Host {
     }
 
     fn completed(&mut self, hc: &mut Hc, done: Completion) {
+        if self.direct.completed(hc, &done) {
+            return;
+        }
         let stage = std::mem::replace(&mut self.stage, Stage::Attaching(Configure::Idle));
         self.stage = match stage {
             Stage::Attaching(state) if state.waits_on(done.id) => match done.outcome {
                 Outcome::Done(data) => match state.advance(data, hc) {
                     Ok(Next::Waiting(state)) => Stage::Attaching(state),
                     Ok(Next::Described(dev)) => Stage::Attaching(Configure::set(dev, hc)),
-                    Ok(Next::Configured(dev)) => match dev.fido {
-                        Some(pair) => match challenge() {
-                            Ok(nonce) => Stage::Opening(Link::open(hc, pair, nonce)),
-                            Err(reason) => Stage::Failed(reason),
-                        },
-                        None => Stage::Failed("the key has no FIDO interface".into()),
-                    },
+                    Ok(Next::Configured(dev)) => {
+                        self.direct.bcd = Some(dev.bcd());
+                        self.direct.endpoints = dev.ccid();
+                        match dev.fido {
+                            Some(pair) => match challenge() {
+                                Ok(nonce) => Stage::Opening(Link::open(hc, pair, nonce)),
+                                Err(reason) => Stage::Failed(reason),
+                            },
+                            None => Stage::Failed("the key has no FIDO interface".into()),
+                        }
+                    }
                     Err(why) => Stage::Failed(why),
                 },
                 Outcome::Stall => Stage::Failed("the key refused its USB configuration".into()),
@@ -176,6 +195,9 @@ impl Host {
             },
             Stage::Ready(mut link) => match link.completed(hc, &done) {
                 Some(Event::Gone) => {
+                    if self.direct.busy() {
+                        self.direct.finish(Err("The board left the USB bus".into()));
+                    }
                     self.finish(Err(Refused::Lost("the key left the USB bus".into())));
                     Stage::Attaching(Configure::Idle)
                 }
@@ -192,6 +214,14 @@ impl Host {
     fn heard(&mut self, hc: &mut Hc, link: &Link, event: Event) {
         match event {
             Event::Waiting { person } => self.person = person,
+            Event::Reply(message) if self.direct.hid() => {
+                self.person = false;
+                self.direct.finish(Ok(message));
+            }
+            Event::Broken(why) if self.direct.hid() => {
+                self.person = false;
+                self.direct.finish(Err(why));
+            }
             Event::Reply(mut message) => {
                 let message = rsk_secret::WipeGuard::new(&mut message);
                 self.person = false;

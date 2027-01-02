@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) const DISPLAY: &str = "waveshare-rp2350-touch-lcd-2.8";
 pub(super) const DISPLAY_V2: &str = "waveshare-rp2350-touch-lcd-2.8-v2";
-pub(super) const BOOTSEL_IDS: (u16, u16) = (0x2e8a, 0x000f);
+pub(super) use state::BOOTSEL_IDS;
 // The launcher and the board both need these images. Keep one copy of each.
 pub static ELF: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/RSK_EMU_ELF"));
 pub static SCREEN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/RSK_EMU_DISPLAY_ELF"));
@@ -628,7 +628,20 @@ fn resolve_build(args: &NewKey, mode: BuildMode<'_>) -> Result<Build> {
         "device.pin requires display"
     );
     validate_device(&p, &settings)?;
-    let phy = if args.profile.is_some() {
+    let phy = if args.image.is_some() {
+        let expected = Usb {
+            vid: p.usb.vid,
+            pid: p.usb.pid,
+            ..Usb::default()
+        };
+        ensure!(
+            p.usb == expected && (expected.vid.is_none() || args.usbredir.is_none()),
+            "custom ELF accepts only an expected usb.vid and usb.pid pair over USB/IP"
+        );
+        // Verify the pair against the live export. Writing it to EF_PHY would
+        // hide a mismatch between the profile and the supplied firmware.
+        Usb::default().phy(p.presence)?
+    } else if args.profile.is_some() {
         p.usb.phy(p.presence)?
     } else {
         rsk_phy::PhyData::default()
@@ -744,10 +757,6 @@ fn resolve_build(args: &NewKey, mode: BuildMode<'_>) -> Result<Build> {
             ensure!(
                 p.usb.serial.is_none(),
                 "picoem uses the firmware USB serial, usb.serial requires native"
-            );
-            ensure!(
-                args.image.is_none() || p.usb == Usb::default(),
-                "custom ELF must use default USB identity"
             );
             let path = if let Some(path) = &args.image {
                 let path = path.canonicalize()?;

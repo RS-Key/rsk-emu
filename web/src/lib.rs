@@ -1,11 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 RS-Key contributors
 
-//! The display board for a browser tab: what the page's worker calls. Everything
+//! A virtual board for a browser tab: what the page's worker calls. Everything
 //! behind it is ordinary Rust, tested on the host.
 
-mod ctap;
+mod archive;
+#[path = "../../src/app/card_wire.rs"]
+mod card_wire;
+mod direct;
+pub use archive::preview;
+pub mod ctap;
 mod finger;
+
+// A UF2 carries the chip family, not a board ID. Reject a mismatch before
+// loading it over an existing store. These markers are not proof of origin.
+#[wasm_bindgen]
+pub fn check_board(image: &[u8], expected: &str) -> Result<(), String> {
+    let elf = rsk_emu_chip::uf2::parse(image, session::FLASH)?;
+    let found = match session::Model::detect(&elf) {
+        Some(session::Model::One) => "default",
+        Some(session::Model::Token2) => "token2-pico",
+        Some(session::Model::Display) => "display",
+        None => return Err("Cannot identify this RS-Key image.".into()),
+    };
+    if found != expected {
+        return Err(format!("This UF2 is for {found}, not {expected}."));
+    }
+    Ok(())
+}
+
 mod host;
 mod link;
 mod session;
@@ -434,6 +457,18 @@ impl Board {
     pub fn start(&mut self, call: Call, scalar: &[u8]) -> Result<(), String> {
         let scalar = scalar.try_into().map_err(|_| "a scalar is 32 bytes")?;
         self.0.start(call.0, scalar)
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn bcd_device(&mut self) -> Option<u16> {
+        self.0.host().direct.bcd
+    }
+
+    pub fn exchange(&mut self, apdu: bool, data: &[u8]) -> Result<(), String> {
+        self.0.exchange(apdu, data)
+    }
+    pub fn response(&mut self) -> Result<Option<Vec<u8>>, String> {
+        self.0.host().direct.result.take().transpose()
     }
 
     pub fn cancel(&mut self) {

@@ -582,6 +582,12 @@ fn reset_core1(emu: &mut Emulator) {
     emu.bus.atomics.set_irq_pending(1, 0);
 }
 
+#[path = "experiment.rs"]
+pub mod experiment;
+
+#[path = "restart.rs"]
+pub mod restart;
+
 #[path = "probe.rs"]
 mod probe;
 

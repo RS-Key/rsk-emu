@@ -87,6 +87,14 @@ impl Flash {
         Ok((f, fresh))
     }
 
+    pub(crate) fn retained(bytes: &[u8]) -> Self {
+        Self {
+            file: None,
+            bytes: bytes.to_vec(),
+            dirty: BTreeSet::new(),
+        }
+    }
+
     /// Program the image's flash segments over `bytes`, the whole chip.
     pub fn load(mut bytes: Vec<u8>, elf: &Elf) -> Result<Self, String> {
         let size = bytes.len();

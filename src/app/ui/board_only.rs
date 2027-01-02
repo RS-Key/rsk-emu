@@ -2,13 +2,17 @@
 // Copyright (C) 2026 RS-Key contributors
 
 use super::*;
+#[cfg(not(target_arch = "wasm32"))]
 use egui::{Context, Pos2, Vec2, ViewportCommand, WindowLevel};
+#[cfg(not(target_arch = "wasm32"))]
 use serde::{Deserialize, Serialize};
 
 pub(super) const TOOLBAR: f32 = 56.;
 pub(super) const PROMPT_HEIGHT: f32 = 54.;
+#[cfg(not(target_arch = "wasm32"))]
 const MIN_SIZE: Vec2 = vec2(208., 280.);
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Placement {
@@ -17,6 +21,7 @@ pub(super) struct Placement {
     pinned: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct Window {
     size: Vec2,
     position: Option<Pos2>,
@@ -26,6 +31,7 @@ pub(super) struct Window {
     compact_seen: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Window {
     fn shrink(ctx: &Context, kind: board::Kind, saved: Placement) -> Self {
         let requested = match saved.size {
@@ -160,10 +166,14 @@ impl Window {
 
 impl Desktop {
     pub(super) fn board_only(&mut self, ui: &mut Ui) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(window) = &mut self.expanded {
             window.observe(ui.ctx(), &mut self.prefs.board_only);
         }
+        #[cfg(not(target_arch = "wasm32"))]
         let keys = self.expanded.is_some() && self.shortcuts(ui.ctx());
+        #[cfg(target_arch = "wasm32")]
+        let keys = self.shortcuts(ui.ctx());
         if let Page::Key(path) = &self.page
             && let Some(d) = self.devices.get_mut(path)
             && d.board.only
@@ -173,6 +183,7 @@ impl Desktop {
                 board::display_model(&d.status),
                 d.board.pico.unwrap_or(self.prefs.pico),
             );
+            #[cfg(not(target_arch = "wasm32"))]
             let window = self
                 .expanded
                 .get_or_insert_with(|| Window::shrink(ui.ctx(), kind, self.prefs.board_only));
@@ -181,6 +192,7 @@ impl Desktop {
             let header = row(bounds, 0., TOOLBAR);
             shell::brand(ui, header, &mut self.logo, true);
             let actions = tail(header.shrink2(vec2(8., 12.)), 68.);
+            #[cfg(not(target_arch = "wasm32"))]
             window.pin_button(ui, cell(actions, 0., 32.), &mut self.prefs.board_only);
             let back = tail(actions, 32.);
             let exit = tool(ui, back, "Show full interface (Esc)", Icon::Expand).clicked()
@@ -215,6 +227,7 @@ impl Desktop {
             d.contact = None;
             d.board.lock();
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(window) = self.expanded.take() {
             window.restore(ui.ctx(), self.prefs.board_only);
             ui.ctx().request_repaint();

@@ -107,7 +107,7 @@ fn value(d: &mut Decoder<'_>, depth: u8, output: &mut String) -> Option<()> {
     }
     Some(())
 }
-fn diagnostic(bytes: &[u8]) -> Option<String> {
+pub(in super::super) fn diagnostic(bytes: &[u8]) -> Option<String> {
     let [CTAPHID_CBOR, _, body @ ..] = bytes else {
         return None;
     };

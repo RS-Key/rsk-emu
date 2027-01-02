@@ -6,6 +6,8 @@
 from pathlib import Path
 import hashlib
 import json
+import plistlib
+import struct
 import subprocess
 import sys
 import tarfile
@@ -23,12 +25,113 @@ REVISION = "a" * 40
 VERSION = "0.0.0"
 
 
+def test_mac_seals_the_icon_and_licenses_before_creating_the_disk_image(tmp_path, monkeypatch):
+    binary = tmp_path / "rsk-emu"
+    binary.write_bytes(b"unsigned")
+    (tmp_path / "licenses").mkdir()
+    (tmp_path / "licenses" / "NOTICE").write_bytes(b"notice")
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **k: "app:\n /usr/lib/libSystem.B.dylib")
+    calls = []
+
+    def run(args, *, check):
+        assert check
+        calls.append(args[0])
+        app = tmp_path / "disk" / "RS-Key Emulator.app"
+        contents = app / "Contents"
+        meta = plistlib.loads((contents / "Info.plist").read_bytes())
+        assert meta["CFBundleIdentifier"] == "org.rs-key.emulator"
+        assert (contents / "Resources" / meta["CFBundleIconFile"]).read_bytes()[:4] == b"icns"
+        assert (contents / "Resources/licenses/NOTICE").read_bytes() == b"notice"
+        if args[0] == "codesign":
+            assert args[-1] == app
+            if "--sign" in args:
+                (contents / "MacOS/rsk-emu").write_bytes(b"sealed")
+            else:
+                assert {"--verify", "--strict"} <= set(args)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    info = {"version": VERSION, "sha256": {"binary": package.digest(binary)}}
+    package.mac(tmp_path, [binary], {"dmg": tmp_path / "package.dmg"}, info)
+    assert calls == ["codesign", "codesign", "hdiutil"]
+    assert info["sha256"]["binary"] == hashlib.sha256(b"sealed").hexdigest()
+    assert binary.read_bytes() == b"unsigned"
+
+
 def info(host):
-    return {"version": VERSION, "revision": REVISION, "host": host, "profile": "release",
+    data = {"version": VERSION, "revision": REVISION, "host": host, "profile": "release",
             "button_features": [], "display_features": ["display"], "rustc": "test",
             "firmware_revision": package.pinned_revisions()[0], "picoem": package.pinned_revisions()[1], "crates": [["rsk-fido", "0.1.0"]],
             "sha256": {name: str(i) * 64 for i, name in enumerate(
                 ("button", "display", "bootrom", "binary", "source", "worker"))}}
+    if "windows" in host:
+        data["sha256"]["launcher"] = hashlib.sha256(b"launcher").hexdigest()
+    return data
+
+
+def test_windows_shortcut_opens_the_gui_and_both_shell_entries_have_an_icon():
+    from xml.etree import ElementTree
+
+    doc = ElementTree.parse(package.HERE / "windows.wxs")
+    shortcut = doc.find(".//{*}Shortcut")
+    assert shortcut.get("Target") == "[INSTALLDIR]RS-Key Emulator.exe"
+    icon = doc.find(".//{*}Icon")
+    assert icon.get("SourceFile").endswith("rsk-emu.ico")
+    assert shortcut.get("Icon") == icon.get("Id")
+    assert doc.find(".//{*}Property[@Id='ARPPRODUCTICON']").get("Value") == icon.get("Id")
+    files = {f.get("Source").split("\\")[-1] for f in doc.findall(".//{*}File")}
+    assert {"RS-Key Emulator.exe", "rsk-emu.exe"} <= files
+
+
+def test_shell_icon_has_native_sizes_for_common_windows_scaling_factors():
+    icon = (package.HERE / "rsk-emu.ico").read_bytes()
+    reserved, kind, count = struct.unpack_from("<HHH", icon)
+    assert (reserved, kind) == (0, 1)
+    sizes = set()
+    for i in range(count):
+        x, y, depth, length, offset = struct.unpack_from("<BB4xHII", icon, 6 + 16 * i)
+        assert x == y and depth == 32
+        png = icon[offset:offset + length]
+        assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) == length
+        assert struct.unpack_from(">II", png, 16) == (x or 256, y or 256)
+        sizes.add(x or 256)
+    assert {16, 20, 24, 32, 40, 48, 64, 96, 128, 256} <= sizes
+
+
+def test_local_windows_package_keeps_the_cli_and_optional_gui_together(tmp_path):
+    helper = package.HERE.parent / "scripts" / "package_windows.py"
+    cli = tmp_path / "rsk-emu.exe"
+    cli.write_bytes(b"cli")
+    for gui in [False, True]:
+        if gui:
+            (tmp_path / "rsk-emu-gui.exe").write_bytes(b"gui")
+        dest = tmp_path / str(gui)
+        subprocess.run([sys.executable, helper, tmp_path, dest], check=True)
+        assert (dest / cli.name).read_bytes() == b"cli"
+        launcher = dest / "RS-Key Emulator.exe"
+        assert launcher.exists() == gui
+        if gui:
+            assert launcher.read_bytes() == b"gui"
+
+
+@pytest.mark.parametrize("change", ["absent", "altered", "duplicate"])
+def test_windows_assembly_requires_the_recorded_launcher(artifacts, tmp_path, change):
+    path = next(artifacts.glob("*.zip"))
+    name = "RS-Key Emulator.exe"
+    with zipfile.ZipFile(path) as archive:
+        entries = [(p, archive.read(p)) for p in archive.namelist() if p != name]
+    with zipfile.ZipFile(path, "w") as archive:
+        for item, data in entries:
+            archive.writestr(item, data)
+        if change == "altered":
+            archive.writestr(name, b"wrong launcher")
+        if change == "duplicate":
+            archive.writestr(name, b"launcher")
+            with pytest.warns(UserWarning, match="Duplicate name"):
+                archive.writestr(name, b"launcher")
+    (artifacts / release.RECORD).unlink()
+    release.record(artifacts, VERSION, REVISION)
+    with pytest.raises(ValueError, match="RS-Key Emulator.exe"):
+        release.assemble([artifacts], tmp_path / "dist", VERSION, REVISION)
 
 
 @pytest.fixture
@@ -49,6 +152,7 @@ def artifacts(tmp_path):
         if "zip" in names:
             with zipfile.ZipFile(root / names["zip"], "w") as archive:
                 archive.write(exe, "rsk-emu.exe")
+                archive.writestr("RS-Key Emulator.exe", b"launcher")
                 for name, notice in notices.items():
                     archive.writestr(name, notice)
         if "tar" in names:
@@ -368,6 +472,13 @@ def test_every_producer_pins_its_inventory_separately(tmp_path):
     valid = verify(env)
     assert valid.returncode == 0, valid.stderr
     for key, name in producers.items():
+        current = tmp_path / "inputs" / (name + "-2")
+        previous = current.with_name(name + "-1")
+        current.rename(previous)
+        mixed = verify(env)
+        assert mixed.returncode != 0
+        assert name + "-2/build-record.json" in mixed.stderr
+        previous.rename(current)
         changed = verify({**env, key: "f" * 64})
         assert changed.returncode != 0
         assert name + "-2/build-record.json: FAILED" in changed.stdout

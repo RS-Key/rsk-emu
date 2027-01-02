@@ -333,24 +333,33 @@ impl Model {
                 );
             }
         };
-        let strips = if w * h < 90_000 {
-            1
-        } else {
-            static THREADS: OnceLock<usize> = OnceLock::new();
-            *THREADS
-                .get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4)))
-        };
-        let rows = h.div_ceil(strips);
-        std::thread::scope(|scope| {
-            let mut chunks = image.pixels.chunks_mut(rows * w);
-            if let Some(top) = chunks.next() {
-                let paint = &paint;
-                for (i, pixels) in chunks.enumerate() {
-                    scope.spawn(move || paint((i + 1) * rows, pixels));
+        #[cfg(target_arch = "wasm32")]
+        {
+            paint(0, &mut image.pixels);
+            image
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let strips = if w * h < 90_000 {
+                1
+            } else {
+                static THREADS: OnceLock<usize> = OnceLock::new();
+                *THREADS.get_or_init(|| {
+                    std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
+                })
+            };
+            let rows = h.div_ceil(strips);
+            std::thread::scope(|scope| {
+                let mut chunks = image.pixels.chunks_mut(rows * w);
+                if let Some(top) = chunks.next() {
+                    let paint = &paint;
+                    for (i, pixels) in chunks.enumerate() {
+                        scope.spawn(move || paint((i + 1) * rows, pixels));
+                    }
+                    paint(0, top);
                 }
-                paint(0, top);
-            }
-        });
-        image
+            });
+            image
+        }
     }
 }

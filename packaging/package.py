@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 RS-Key contributors
 
-"""Package an unsigned cargo emu build. No key access or publishing."""
+"""Package a cargo emu build. The Mac app gets a local ad hoc signature."""
 
 import argparse
 import gzip
@@ -21,6 +21,7 @@ import tomllib
 import zipfile
 
 HERE = Path(__file__).resolve().parent
+LAUNCHER = "RS-Key Emulator.exe"
 LICENSES = ("LICENSE", "LICENSE-AGPL", "LICENSE-APACHE", "LICENSE-MIT", "NOTICE", "bootrom.txt")
 TARGETS = {
     "aarch64-apple-darwin": "macos-arm64",
@@ -54,6 +55,8 @@ def validate(info, version, revision):
             or info["profile"] != "release"):
         raise ValueError("unexpected firmware configuration")
     hashes = [info["sha256"][key] for key in ("binary", "button", "display", "bootrom", "source", "worker")]
+    if TARGETS[info["host"]] == "windows-x64":
+        hashes.append(info["sha256"].get("launcher", ""))
     if len(set(hashes)) != len(hashes) or any(not re.fullmatch("[0-9a-f]{64}", value) for value in hashes):
         raise ValueError("invalid input checksums")
     if (info.get("firmware_revision"), info["picoem"]) != pinned_revisions():
@@ -84,10 +87,15 @@ def sbom(info):
               "purl": f"pkg:cargo/{name}@{version}"} for name, version in info["crates"]]
     parts.extend({"type": "file", "name": name, "hashes": [{"alg": "SHA-256", "content": value}]}
                  for name, value in sorted(info["licenses"].items()))
+    if TARGETS[info["host"]] == "windows-x64":
+        parts.append({"type": "application", "name": LAUNCHER, "version": info["version"],
+                      "hashes": hashes("launcher")})
     properties = [{"name": "rs-key:" + k, "value": info[k]}
                   for k in ("revision", "firmware_revision", "host", "picoem", "rustc")]
     properties.extend({"name": f"rs-key:{part}_sha256", "value": info["sha256"][part]}
                       for part in ("source", "worker"))
+    if "linked" in info["sha256"]:
+        properties.append({"name": "rs-key:linked_sha256", "value": info["sha256"]["linked"]})
     for part in ("button", "display", "bootrom"):
         version = info["picoem"].split("#")[-1] if part == "bootrom" else info["firmware_revision"]
         parts.append({"type": "firmware", "name": part, "version": version, "hashes": hashes(part)})
@@ -172,22 +180,35 @@ def windows(staging, paths, outputs, info, epoch):
                     "-o", outputs["msi"]], check=True)
 
 
-def mac(staging, paths, outputs, info):
-    linkage = subprocess.check_output(["otool", "-L", paths[0]], text=True)
+def mac_bundle(root, binary, version):
+    linkage = subprocess.check_output(["otool", "-L", binary], text=True)
     for line in linkage.splitlines()[1:]:
         if not line.strip().startswith(("/System/Library/", "/usr/lib/")):
             raise ValueError("external Mac library dependency: " + line)
-    root = staging / "disk"
     app = root / "RS-Key Emulator.app" / "Contents"
     (app / "MacOS").mkdir(parents=True)
-    shutil.copy2(paths[0], app / "MacOS" / "rsk-emu")
-    shutil.copytree(staging / "licenses", app / "Resources" / "licenses")
-    (root / "Applications").symlink_to("/Applications", target_is_directory=True)
+    shutil.copyfile(binary, app / "MacOS" / "rsk-emu")
+    (app / "MacOS" / "rsk-emu").chmod(0o755)
+    shutil.copytree(binary.parent / "licenses", app / "Resources" / "licenses",
+                    copy_function=shutil.copyfile)
+    icon = "rsk-emu.icns"
+    shutil.copyfile(HERE / icon, app / "Resources" / icon)
     meta = dict(CFBundleExecutable="rsk-emu", CFBundleIdentifier="org.rs-key.emulator",
                 CFBundleName="RS-Key Emulator", CFBundlePackageType="APPL",
-                CFBundleShortVersionString=info["version"], CFBundleVersion=info["version"],
+                CFBundleIconFile=icon, CFBundleShortVersionString=version, CFBundleVersion=version,
                 NSHighResolutionCapable=True)
     (app / "Info.plist").write_bytes(plistlib.dumps(meta))
+    subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app.parent], check=True)
+    subprocess.run(["codesign", "--verify", "--strict", app.parent], check=True)
+    return app / "MacOS" / "rsk-emu"
+
+
+def mac(staging, paths, outputs, info):
+    root = staging / "disk"
+    binary = mac_bundle(root, paths[0], info["version"])
+    info["sha256"]["linked"] = info["sha256"]["binary"]
+    info["sha256"]["binary"] = digest(binary)
+    (root / "Applications").symlink_to("/Applications", target_is_directory=True)
     subprocess.run(["hdiutil", "create", "-volname", "RS-Key Emulator", "-fs", "HFS+",
                     "-format", "UDZO", "-srcfolder", root, outputs["dmg"]], check=True)
 
@@ -213,9 +234,17 @@ def package(source, dest, version, revision, epoch):
         if digest(paths[0]) != info["sha256"]["binary"]:
             raise ValueError("binary differs from build record")
         info["licenses"] = {p.relative_to(staging).as_posix(): digest(p) for p in paths[1:]}
+        if platform == "windows-x64":
+            launcher = source / LAUNCHER
+            if launcher.is_symlink() or not launcher.is_file():
+                raise ValueError(f"invalid package input {LAUNCHER}")
+            gui = staging / LAUNCHER
+            shutil.copyfile(launcher, gui)
+            if digest(gui) != info["sha256"]["launcher"]:
+                raise ValueError(f"{LAUNCHER} differs from build record")
+            paths.append(gui)
         outputs = {key: staging / name for key, name in names.items()}
         outputs["sbom"] = staging / (prefix + ".cdx.json")
-        outputs["sbom"].write_text(json.dumps(sbom(info), sort_keys=True) + "\n", encoding="utf-8")
         packages = {key: outputs[key] for key in names}
         if "msi" in packages:
             windows(staging, paths, packages, info, epoch)
@@ -223,6 +252,7 @@ def package(source, dest, version, revision, epoch):
             mac(staging, paths, packages, info)
         else:
             linux(staging, paths, packages, info, epoch)
+        outputs["sbom"].write_text(json.dumps(sbom(info), sort_keys=True) + "\n", encoding="utf-8")
         if any((dest / file.name).exists() for file in outputs.values()):
             raise FileExistsError("use a new output directory")
         for file in outputs.values():

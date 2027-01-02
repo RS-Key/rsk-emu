@@ -71,6 +71,31 @@ fn action(ui: &mut Ui, r: Rect, name: &str, glyph: Icon, active: bool) -> bool {
     res.clicked()
 }
 
+pub(super) fn request_button(
+    ui: &mut Ui,
+    r: Rect,
+    compact: bool,
+    client: Option<&composer::Client>,
+) -> bool {
+    let pending = client.is_some_and(composer::Client::pending);
+    let (label, glyph) = if pending {
+        ("Cancel", Icon::Close)
+    } else {
+        ("Requests", Icon::Arrow)
+    };
+    if compact {
+        tool(ui, r, if pending { "Cancel request" } else { label }, glyph).clicked()
+    } else {
+        action(
+            ui,
+            r,
+            label,
+            glyph,
+            pending || client.is_some_and(composer::Client::open),
+        )
+    }
+}
+
 pub(super) fn brand(ui: &Ui, r: Rect, logo: &mut Option<egui::TextureHandle>, compact: bool) {
     fill(ui, r, BG);
     line(ui, r);
@@ -139,13 +164,16 @@ impl Desktop {
             return;
         };
         if view == View::Timeline {
+            #[cfg(not(target_arch = "wasm32"))]
             d.clear_frame();
         }
         if !matches!(self.page, Page::Key(_))
             || self.prefs.view == View::Timeline && view != View::Timeline
         {
+            #[cfg(not(target_arch = "wasm32"))]
             d.reobserve();
         }
+        #[cfg(not(target_arch = "wasm32"))]
         d.capture.pause();
         d.board.lock();
         d.confirm = None;
@@ -157,28 +185,55 @@ impl Desktop {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn can_create(&self) -> bool {
+        !self.draft.busy()
+    }
     fn header(&mut self, ui: &mut Ui, r: Rect) {
-        brand(ui, r, &mut self.logo, false);
+        let compact = r.width() < COMPACT_WIDTH;
+        if compact {
+            fill(ui, r, BG);
+            brand(ui, cell(row(r, 0., 54.), 0., 148.), &mut self.logo, true);
+            line(ui, r);
+        } else {
+            brand(ui, r, &mut self.logo, false);
+        }
         let shortcuts = self.app_shortcuts(ui);
         let ctx = ui.ctx().clone();
         let keys = |binding: shortcuts::Binding| shortcuts && binding.tapped(&ctx);
-        let strip = cell(
-            row(r, 14., 40.),
-            (r.width() / 2. - 170.).min(r.width() - 696.),
-            340.,
-        );
+        let strip = if compact {
+            Rect::from_center_size(
+                row(r, 54., 40.).center(),
+                vec2((r.width() - 16.).min(390.), 40.),
+            )
+        } else {
+            cell(
+                row(r, 14., 40.),
+                (r.width() / 2. - 170.)
+                    .min(r.width() - if r.width() < 1000. { 736. } else { 804. }),
+                340.,
+            )
+        };
         ui.painter().rect_filled(strip, 10, tone(ui, SIDE));
         outline(ui, strip, LINE);
         let strip = strip.shrink2(vec2(0., 4.));
         let selected = match self.page {
             Page::Focus => Some(View::Focus),
+            #[cfg(not(target_arch = "wasm32"))]
             Page::Workbench | Page::Library | Page::Recordings(_) => Some(View::Workbench),
+            #[cfg(target_arch = "wasm32")]
+            Page::Workbench | Page::Library | Page::Recordings => Some(View::Workbench),
             Page::Key(_) => Some(self.prefs.view),
             Page::Report => Some(View::Timeline),
             _ => None,
         };
         let mut x = 4.;
         let buttons = shortcuts::VIEWS.map(|(view, hotkey, glyph, width)| {
+            let width = if compact {
+                (strip.width() - 8.) / 3.
+            } else {
+                width
+            };
             let rect = cell(strip, x, width);
             let active = Some(view) == selected;
             if active {
@@ -190,37 +245,87 @@ impl Desktop {
         for (view, hotkey, glyph, rect, active) in buttons {
             let name = hotkey.name;
             let mut item = child(ui, name, rect);
-            if action(&mut item, rect, name, glyph, active) || keys(hotkey) {
+            let clicked = if rect.width() < 109. && compact {
+                let res = click(&mut item, rect, name, name);
+                if res.has_focus() {
+                    outline(&item, rect, BLUE)
+                }
+                item.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    name,
+                    small(),
+                    tone(&item, if active || res.hovered() { INK } else { SUB }),
+                );
+                res.clicked()
+            } else {
+                action(&mut item, rect, name, glyph, active)
+            };
+            if clicked || keys(hotkey) {
                 self.switch_view(view);
                 ui.ctx().request_repaint();
             }
         }
-        let tools = tail(
-            inset(row(r, 16., 35.), if r.width() > 1100. { 30. } else { 16. }),
-            310.,
+        let tools = if compact {
+            tail(inset(row(r, 9., 36.), 8.), 116.)
+        } else {
+            tail(
+                inset(row(r, 16., 35.), if r.width() > 1100. { 30. } else { 16. }),
+                310.,
+            )
+        };
+        let icon_only = compact || r.width() < 1000.;
+        let size = if icon_only { 36. } else { 104. };
+        let entry = Rect::from_min_size(
+            egui::pos2(tools.left() - size - 4., tools.top()),
+            vec2(size, tools.height()),
         );
-        if (action(ui, cell(tools, 0., 94.), "Profiles", Icon::Profiles, false)
-            || keys(shortcuts::PROFILES))
-            && !self.draft.busy()
-        {
-            self.profiles = Some(profiles::Picker::list(ui.ctx()));
+        self.requests_button(ui, entry, icon_only);
+        let profiles = if compact {
+            tool(ui, cell(tools, 0., 36.), "Profiles", Icon::Profiles).clicked()
+        } else {
+            action(ui, cell(tools, 0., 94.), "Profiles", Icon::Profiles, false)
+        };
+        if (profiles || keys(shortcuts::PROFILES)) && self.can_create() {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.profiles = Some(profiles::Picker::list(ui.ctx()));
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                self.profiles = true;
+            }
         }
-        if action(
-            ui,
-            cell(tools, 96., 96.),
-            "Settings",
-            Icon::Gear,
-            self.settings.is_some(),
-        ) || keys(shortcuts::SETTINGS)
-        {
+        let settings = if compact {
+            tool(ui, cell(tools, 40., 36.), "Settings", Icon::Gear).clicked()
+        } else {
+            action(
+                ui,
+                cell(tools, 96., 96.),
+                "Settings",
+                Icon::Gear,
+                self.settings.is_some(),
+            )
+        };
+        if settings || keys(shortcuts::SETTINGS) {
             self.settings = Some(self.prefs);
         }
-        vertical(ui, cell(tools.shrink2(vec2(0., 8.)), 188., 1.));
-        if button(ui, tail(tools, 102.), "New key", Icon::Add).clicked() || keys(shortcuts::NEW) {
+        let create = if compact {
+            tool(ui, tail(tools, 36.), "New key", Icon::Add).clicked()
+        } else {
+            vertical(ui, cell(tools.shrink2(vec2(0., 8.)), 188., 1.));
+            button(ui, tail(tools, 102.), "New key", Icon::Add).clicked()
+        };
+        if create || keys(shortcuts::NEW) {
+            #[cfg(not(target_arch = "wasm32"))]
             if matches!(self.page, Page::Focus)
                 && let Some(kind) = self.preview
             {
                 self.draft = form::Draft::for_board(self.prefs, kind);
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                self.reset_form();
             }
             self.page = Page::New;
         }
@@ -235,8 +340,10 @@ impl Desktop {
     pub(super) fn shortcuts(&self, ctx: &egui::Context) -> bool {
         !ctx.wants_keyboard_input() && self.bindings_enabled(ctx)
     }
+    #[cfg(not(target_arch = "wasm32"))]
     fn bindings_enabled(&self, ctx: &egui::Context) -> bool {
         self.prefs.shortcuts
+            && !self.requests_open()
             && !self.closing.active()
             && !self.help.active()
             && self.settings.is_none()
@@ -290,11 +397,20 @@ impl Desktop {
                 ui.close();
             }
             if ui.button("Open recording…").clicked() {
+                #[cfg(not(target_arch = "wasm32"))]
                 self.open_section(Section::Recordings);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    self.page = Page::Recordings;
+                }
                 ui.close();
             }
         });
-        let name = format!("{} awaiting input", waiting.len());
+        let name = if r.width() < 480. {
+            format!("{} waiting", waiting.len())
+        } else {
+            format!("{} awaiting input", waiting.len())
+        };
         let pending = cell(bar, keys.width() + gap, footer_width(ui, &name, 12.));
         motion::changed(
             ui,
@@ -322,33 +438,54 @@ impl Desktop {
                 self.select(waiting[next].clone());
             }
         }
-        let name = if self.checking.is_some() {
-            "Checking USB client…"
-        } else if self.doctor["host"] == true {
-            "USB client available"
-        } else {
-            "USB client unavailable"
-        };
-        let usb = cell(
+        #[cfg(target_arch = "wasm32")]
+        if r.width() > 900. {
+            let at = pending.right() - bar.left() + gap;
+            footer_label(
+                ui,
+                cell(bar, at, 156.),
+                Icon::Window,
+                "In this browser",
+                SUB,
+            );
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let name = if self.checking.is_some() {
+                "Checking USB client…"
+            } else if self.doctor["host"] == true {
+                "USB client available"
+            } else {
+                "USB client unavailable"
+            };
+            let usb = cell(
+                bar,
+                pending.right() - bar.left() + gap,
+                footer_width(ui, name, lead),
+            );
+            let res = click(ui, usb, "diagnostics", "USB/IP diagnostics");
+            footer_label(
+                ui,
+                usb,
+                Icon::Usb,
+                name,
+                if res.hovered() { BLUE } else { SUB },
+            );
+            if res.has_focus() {
+                outline(ui, usb, BLUE);
+            }
+            if res.on_hover_text("Check USB client").clicked() {
+                self.check_usb(ui.ctx());
+            }
+        }
+        let short = tail(
             bar,
-            pending.right() - bar.left() + gap,
-            footer_width(ui, name, lead),
+            if r.width() < 480. {
+                32.
+            } else {
+                footer_width(ui, "Shortcuts", lead)
+            },
         );
-        let res = click(ui, usb, "diagnostics", "USB/IP diagnostics");
-        footer_label(
-            ui,
-            usb,
-            Icon::Usb,
-            name,
-            if res.hovered() { BLUE } else { SUB },
-        );
-        if res.has_focus() {
-            outline(ui, usb, BLUE);
-        }
-        if res.on_hover_text("Check USB client").clicked() {
-            self.check_usb(ui.ctx());
-        }
-        let short = tail(bar, footer_width(ui, "Shortcuts", lead));
         let theme = cell(bar, bar.width() - short.width() - gap - 36., 36.);
         let res = click(ui, theme, "theme", "Switch theme");
         let light = !ui.visuals().dark_mode;
@@ -366,19 +503,24 @@ impl Desktop {
             self.prefs.light = !self.prefs.light;
             self.theme.switch(ui.ctx(), self.prefs, theme.center());
         }
-        let about = cell(bar, 0., theme.left() - bar.left() - gap);
-        style::right(
-            ui,
-            about,
-            concat!("RS-Key  ·  ", env!("RSK_RELEASE_VERSION")),
-            MUTED,
-        );
+        if r.width() > 740. {
+            let about = cell(bar, 0., theme.left() - bar.left() - gap);
+            style::right(
+                ui,
+                about,
+                &format!(
+                    "RS-Key  ·  {}",
+                    option_env!("RSK_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+                ),
+                MUTED,
+            );
+        }
         let res = click(ui, short, HELP_TRIGGER, "Shortcuts");
         footer_label(
             ui,
             short,
             Icon::Keyboard,
-            "Shortcuts",
+            if r.width() < 480. { "" } else { "Shortcuts" },
             if res.hovered() { BLUE } else { SUB },
         );
         if res.has_focus() {
@@ -390,9 +532,10 @@ impl Desktop {
 
     pub(super) fn shell(&mut self, ui: &mut Ui) -> Rect {
         let r = ui.max_rect();
-        self.header(ui, row(r, 0., NAV));
+        let nav = if r.width() < COMPACT_WIDTH { 102. } else { NAV };
+        self.header(ui, row(r, 0., nav));
         self.footer(ui, footer(r, FOOT));
-        let mut main = row(r, NAV, r.height() - NAV - FOOT);
+        let mut main = row(r, nav, r.height() - nav - FOOT);
         if !self.notice.is_empty() {
             warning(ui, row(main, 0., 30.), &self.notice);
             if button(ui, tail(row(main, 0., 30.), 80.), "Dismiss", Icon::Close).clicked() {
@@ -400,10 +543,18 @@ impl Desktop {
             }
             main = below(main, 30.);
         }
-        if matches!(
+        #[cfg(not(target_arch = "wasm32"))]
+        let wide = matches!(
             self.page,
             Page::Library | Page::Recordings(_) | Page::Workbench
-        ) || matches!(self.page, Page::Key(_)) && self.prefs.view == View::Workbench
+        );
+        #[cfg(target_arch = "wasm32")]
+        let wide = matches!(
+            self.page,
+            Page::Library | Page::Recordings | Page::Workbench
+        );
+        if r.width() >= COMPACT_WIDTH
+            && (wide || matches!(self.page, Page::Key(_)) && self.prefs.view == View::Workbench)
         {
             let width = (r.width() * 0.17).clamp(204., 276.).round();
             self.sidebar(ui, cell(main, 0., width));

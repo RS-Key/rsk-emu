@@ -36,3 +36,17 @@ fn rewriting_the_same_state_is_not_a_release() {
     assert_eq!(p.core1_released, 0);
     assert!(!p.core1_off);
 }
+
+#[test]
+fn watchdog_selection_ignores_reserved_bits_and_read_only_done() {
+    let mut p = Psm::new(Arc::new(CoreAtomics::default()));
+    let mut ctx = MmioCtx::default();
+    p.write(8, !1, 4, 0, &mut ctx);
+    assert_eq!(p.read(8, 4, &mut ctx), 0x01ff_fffe);
+    p.write(8, 1, 4, SET, &mut ctx);
+    assert_eq!(p.read(8, 4, &mut ctx), PSM_ALL);
+    p.write(8, 2, 4, CLR, &mut ctx);
+    assert_eq!(p.read(8, 4, &mut ctx), PSM_ALL & !2);
+    p.write(12, 0, 4, 0, &mut ctx);
+    assert_eq!(p.read(12, 4, &mut ctx), PSM_ALL);
+}

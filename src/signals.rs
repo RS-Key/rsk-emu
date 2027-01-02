@@ -15,6 +15,7 @@ pub const SCOPE_OTP: u8 = 3;
 
 #[derive(Default)]
 pub struct Signals {
+    firmware_version: AtomicU32,
     pub(crate) card: std::sync::Mutex<crate::async_apdu::Card>,
     /// Set while the device thread waits for a touch, so the CTAPHID connection
     /// streams `STATUS_UPNEEDED` rather than `STATUS_PROCESSING` — that is what
@@ -52,6 +53,17 @@ pub struct Signals {
 }
 
 impl Signals {
+    /// INIT must have a consistent answer even while the worker waits for touch.
+    pub fn set_firmware_version(&self, version: [u8; 3]) {
+        self.firmware_version
+            .store(rsk_sdk::ctap_version(version), Ordering::Relaxed);
+    }
+
+    pub fn firmware_version(&self) -> [u8; 3] {
+        let [_, major, minor, patch] = self.firmware_version.load(Ordering::Relaxed).to_be_bytes();
+        [major, minor, patch]
+    }
+
     pub fn set_up_pending(&self, v: bool) {
         #[cfg(test)]
         if v {

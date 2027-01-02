@@ -149,6 +149,7 @@ pub struct NorFlash {
     pending: Option<PendingArray>,
     capture_faults: bool,
     cut_after: Option<u64>,
+    erase_after: Option<u64>,
     pub cut_cycle: Option<u64>,
     cut_prefix: usize,
     cut_delay: Option<u64>,
@@ -194,6 +195,7 @@ impl NorFlash {
             pending: None,
             capture_faults: false,
             cut_after: None,
+            erase_after: None,
             cut_cycle: None,
             cut_prefix: 0,
             cut_delay: None,
@@ -376,7 +378,15 @@ impl NorFlash {
                 let before = self.capture_faults.then(|| before.to_vec());
                 self.touched
                     .extend(addr as usize / SECTOR..(addr + len) as usize / SECTOR);
-                ctx.write_flash(addr, &ff);
+                let count = self.erase_after.unwrap_or(u64::MAX).min(u64::from(len)) as usize;
+                if let Some(left) = &mut self.erase_after {
+                    *left -= count as u64;
+                    if *left == 0 {
+                        self.cut_cycle = Some(ctx.cycle);
+                        self.cut_prefix = count;
+                    }
+                }
+                ctx.write_flash(addr, &ff[..count]);
                 self.stats.erased_bytes += len as u64;
                 self.start_busy(ctx, ns, "erase");
                 self.pending = before.map(|before| PendingArray {
@@ -445,7 +455,13 @@ impl NorFlash {
         }
     }
 
+    pub fn arm_erase_cut(&mut self, bytes: u64) {
+        self.arm_cycles();
+        self.erase_after = Some(bytes);
+    }
+
     pub fn arm_cut(&mut self, bytes: u64) {
+        self.erase_after = None;
         self.capture_faults = true;
         self.cut_after = Some(bytes);
         self.cut_cycle = None;
@@ -454,10 +470,14 @@ impl NorFlash {
     }
 
     pub fn cut_armed(&self) -> bool {
-        self.cut_after.is_some() || self.cut_delay.is_some() || self.cut_at.is_some()
+        self.erase_after.is_some()
+            || self.cut_after.is_some()
+            || self.cut_delay.is_some()
+            || self.cut_at.is_some()
     }
 
     pub fn arm_program_cycles(&mut self, cycles: u64) {
+        self.erase_after = None;
         self.capture_faults = true;
         self.cut_after = None;
         self.cut_cycle = None;
@@ -466,6 +486,7 @@ impl NorFlash {
     }
 
     pub fn arm_cycles(&mut self) {
+        self.erase_after = None;
         self.capture_faults = true;
         self.cut_after = None;
         self.cut_cycle = None;
@@ -481,7 +502,8 @@ impl NorFlash {
                 pending.offset,
                 pending.prefix(self.cut_prefix),
                 format!(
-                    "program-byte address={:#x} bytes={}/{}",
+                    "{}-byte address={:#x} bytes={}/{}",
+                    pending.what,
                     pending.offset,
                     self.cut_prefix,
                     pending.order.len()

@@ -40,6 +40,7 @@ pub(super) fn title(v: &Value) -> String {
     }
     let event = v["event"].as_str().unwrap_or("Unknown");
     match event {
+        #[cfg(not(target_arch = "wasm32"))]
         "display" => panel::Tab::from_event(v)
             .map_or_else(|| "Display".into(), |tab| format!("Display · {tab:?}")),
         "prompt" if v["purpose"] == "button" => "Button requested".into(),

@@ -3,7 +3,8 @@
 
 [package]
 name = "rsk-emu"
-version = "0.1.2"
+version = "0.1.3"
+default-run = "rsk-emu"
 license = "AGPL-3.0-only"
 edition = "2024"
 description = "rs-key software emulator — the applet stack on a socket, no hardware"
@@ -12,7 +13,14 @@ description = "rs-key software emulator — the applet stack on a socket, no har
 name = "rsk-emu"
 path = "src/main.rs"
 
+[[bin]]
+name = "rsk-emu-gui"
+path = "src/launcher.rs"
+required-features = ["windows-launcher"]
+
 [features]
+# cargo emu host includes the Start menu entry point in Windows packages.
+windows-launcher = []
 # Optional, only for the historical low-level SDL panel.
 raw-sdl = ["embedded-graphics-simulator/with-sdl"]
 advertise-pqc = ["rsk-fido/advertise-pqc"]
@@ -51,6 +59,18 @@ toml = "0.9"
 tempfile = "3"
 getrandom = "0.4.3"
 base64 = "0.22"
+# Requests verifies the original signed bytes locally. Reuse the pinned
+# curve implementations, URL parser and raw deflate codec in the lockfile.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p521 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+k256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+cx448 = { version = "=0.2.0", default-features = false, features = ["zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+url = "2"
+# Decode the leaf SPKI separately from evaluating certificate trust.
+der = { version = "0.8", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 # Reader presence without resetting the smart card.
 pcsc = "2"
 # Factory provisioning uses the normal host PIN and OATH protocols.
@@ -131,6 +151,8 @@ winit = { version = "0.30.13", default-features = false, features = ["x11"] }
 plist = "1"
 
 [target.'cfg(windows)'.dependencies]
+# Use Cargo's MSVC discovery when Explorer has no developer shell environment.
+find-msvc-tools = "0.1.18"
 interprocess = "2"
 # Pass the owner-only pipe ACL to interprocess without raw Win32 calls.
 widestring = "1"
@@ -144,6 +166,10 @@ toml = "0.9"
 sha2 = "0.10"
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+[target.'cfg(windows)'.build-dependencies]
+# Locate the SDK resource compiler even outside a Developer Command Prompt.
+find-msvc-tools = "0.1.18"
+
 [dev-dependencies]
 quick-xml = { version = "0.42", features = ["serialize"] }
 # The OTP tests seed records through the same seals as the device.
@@ -151,32 +177,32 @@ rsk-otp = { workspace = true, features = ["test-util"] }
 
 [workspace]
 members = ["chip", "native"]
-exclude = ["web", "bundle"]
+exclude = ["web", "bundle", "third_party/winit"]
 default-members = ["."]
 
 [workspace.dependencies]
-rp2350-emu = { git = "https://github.com/RS-Key/picoem", rev = "1db4e0388d00da6970b903e8f53cf9bc141d7936" }
-rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-devconf = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-device = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-display = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-fido = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-fs = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-led = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-mgmt = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-oath = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-openpgp = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-otp = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-phy = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-piv = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-rescue = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-rsa = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-sdk = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-secret = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-store = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-ui = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-usb = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-rsk-vendor = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
+rp2350-emu = { git = "https://github.com/RS-Key/picoem", rev = "6ce483e2977926489643f9422d45fd17a73eb9ba" }
+rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-devconf = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-device = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-display = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-fido = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-fs = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-led = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-mgmt = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-oath = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-openpgp = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-otp = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-phy = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-piv = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-rescue = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-rsa = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-sdk = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-secret = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-store = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-ui = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-usb = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-vendor = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 
 # Match the root's dev optimization: fixed no-alloc buffers otherwise acquire
 # debug-only move temporaries large enough to overflow a host test thread.
@@ -190,7 +216,9 @@ opt-level = "s"
 # what `for_each_key` hands `Fs::scan` to decide a key is absent. An emulator that
 # confuses "unreadable" for "absent" passes exactly the case the device fails.
 [patch.crates-io]
-crypto-bigint = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-p256 = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-p384 = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
-sequential-storage = { git = "https://github.com/RS-Key/RS-Key", rev = "1ed9e693f2f7b96016502a42ac807d67c5629ea7" }
+# The 0.30 X11 backend can panic after DestroyNotify or a display disconnect.
+winit = { path = "third_party/winit" }
+crypto-bigint = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+p256 = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+p384 = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+sequential-storage = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }

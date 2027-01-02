@@ -82,6 +82,7 @@ pub fn pack(repo: &Path, path: &Path) -> io::Result<()> {
     }
     for file in [
         "native",
+        "third_party/winit",
         "src",
         "firmware.rs",
         "chip/Cargo.toml",

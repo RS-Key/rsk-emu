@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 RS-Key contributors
 
-//! User presence for the emulator: instant, prompted on the terminal, or
-//! deterministically confirmed after a delay.
+//! User presence for the emulator, including replies from the session owner.
 //!
 //! The prompt prints the [`Confirm`] context — the trusted title plus the
 //! relying party's untrusted strings — because a terminal is the closest thing
@@ -20,10 +19,13 @@ use crate::signals::Signals;
 /// Poll the cancel flag this often while waiting for a line.
 const POLL: Duration = Duration::from_millis(50);
 
+pub const OWNER_AUTO: &str = "RSK_EMU_OWNER_AUTO";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PresenceMode {
     Instant,
     Terminal,
+    OwnerAuto,
     Delayed(Duration),
 }
 
@@ -96,6 +98,7 @@ impl EmuPresence {
         }
         match self.mode {
             PresenceMode::Terminal => eprintln!("└─ [Enter] approve · [d] deny"),
+            PresenceMode::OwnerAuto => eprintln!("└─ auto-approve by session owner"),
             PresenceMode::Delayed(delay) => {
                 eprintln!("└─ auto-approve in {} ms", delay.as_millis())
             }
@@ -105,7 +108,7 @@ impl EmuPresence {
         self.signals.set_up_pending(true);
         announce(true);
         let verdict = match self.mode {
-            PresenceMode::Terminal => self.wait_for_terminal(),
+            PresenceMode::Terminal | PresenceMode::OwnerAuto => self.wait_for_terminal(),
             PresenceMode::Delayed(delay) => self.wait_for_delay(delay),
             PresenceMode::Instant => unreachable!(),
         };
@@ -221,17 +224,8 @@ impl rsk_sdk::UserPresence for EmuPresence {
         }
     }
 
-    /// The terminal prompt does name the operation and wait for a person, so a
-    /// `--touch` run is the confirm-showing kind of authenticator CTAP 2.1 §6.6
-    /// exempts from the reset window. An auto-confirming one is not, and
-    /// [`PresenceMode::Delayed`] is auto-confirming — it prints the same lines,
-    /// but a timer answers them, so nobody has seen anything. Claiming otherwise
-    /// turns off the reset window (`rsk_fido::reset`) in the one mode built for
-    /// unattended conformance runs: measured, a reset 13.3 s after power-on
-    /// returned `0x00` instead of `NOT_ALLOWED`, and `tests/27_reset_window.py`
-    /// failed. It also promotes the emulator to the trusted-display profile for
-    /// `makeCredential` / `getAssertion` / `setPIN`, which is not what a
-    /// screenless key under test is.
+    /// The owner also answers over stdin. Its timer cannot stand in for
+    /// a person reading a confirmation (CTAP 2.3 §6.6).
     fn shows_confirm(&self) -> bool {
         self.mode == PresenceMode::Terminal
     }

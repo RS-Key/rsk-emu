@@ -280,3 +280,27 @@ fn continuous_read_mode_consumes_the_next_command_byte_as_address() {
     r.put_get(&[], 1);
     assert_eq!(r.q().flash.stats.commands, before, "no command was decoded");
 }
+
+#[test]
+fn erased_prefix_is_counted_across_sector_boundaries() {
+    for cut in [0, 1, 4095, 4096, 4097, 8192] {
+        let mut r = Rig::new();
+        r.emu.bus.memory.xip_write(0x1000, &[0; 8192]);
+        r.q().flash.arm_erase_cut(cut);
+        for address in [0x1000, 0x2000] {
+            r.q().flash.busy_until = 0;
+            r.cmd(0x06);
+            r.cmd_addr(0x20, address);
+            r.put_get(&[], 0);
+        }
+        let actual = r.flash(0x1000, 8192);
+        for (i, b) in actual.iter().enumerate() {
+            assert_eq!(*b, if (i as u64) < cut { 0xff } else { 0 });
+        }
+        let flash = &mut r.q().flash;
+        let cycle = flash.cut_cycle.unwrap();
+        let (offset, bytes, reason) = flash.tear(cycle).unwrap();
+        assert!(reason.starts_with("erase-byte "));
+        assert_eq!(r.flash(offset as usize, 4096), bytes);
+    }
+}

@@ -3,6 +3,7 @@
 
 //! Public commands share one executable and a private control socket per key.
 mod bridge;
+mod card_wire;
 #[cfg(test)]
 mod cli_tests;
 mod control;
@@ -621,7 +622,8 @@ fn spawn_owner(key: &NewKey, source: Option<&str>) -> Result<Value> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000200);
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0200;
+        cmd.creation_flags(crate::child::CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
     let log = tempfile::tempfile()?;
     let mut child = cmd.stderr(log.try_clone()?).spawn()?;

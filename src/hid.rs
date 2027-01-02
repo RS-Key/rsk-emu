@@ -189,9 +189,7 @@ fn dispatch(
             };
             resp[8..12].copy_from_slice(&assigned.to_le_bytes());
             resp[12] = CTAPHID_IF_VERSION;
-            resp[13] = rsk_sdk::FIRMWARE_VERSION.0;
-            resp[14] = rsk_sdk::FIRMWARE_VERSION.1;
-            resp[15] = rsk_sdk::FIRMWARE_VERSION.2;
+            resp[13..16].copy_from_slice(&shared.signals.firmware_version());
             resp[16] = init_capabilities(CAN_WINK);
             write_msg(stream, cid, CTAPHID_INIT, &resp)
         }
@@ -212,8 +210,8 @@ fn dispatch(
             _ => write_msg(stream, cid, CTAPHID_ERROR, &[ERR_INVALID_LEN]),
         },
         CTAPHID_VERSION => {
-            let v = rsk_sdk::FIRMWARE_VERSION;
-            write_msg(stream, cid, CTAPHID_VERSION, &[v.0, v.1, v.2, 0])
+            let [major, minor, patch] = shared.signals.firmware_version();
+            write_msg(stream, cid, CTAPHID_VERSION, &[major, minor, patch, 0])
         }
         CTAPHID_UUID => write_msg(stream, cid, CTAPHID_UUID, &DEVICE_UUID),
         // Never acknowledged; it aborts an in-flight touch on this channel only.

@@ -128,7 +128,10 @@ fn boot(path: &Path, presence: PresenceMode) -> (Jobs, Arc<Signals>, JoinHandle<
     let signals = Arc::new(Signals::default());
     let device = {
         let signals = signals.clone();
-        std::thread::spawn(move || run(cfg, requests, signals, None, None, None))
+        std::thread::spawn(move || {
+            let boot = super::mount(&cfg, &signals).unwrap();
+            run(cfg, boot, requests, signals, None, None, None)
+        })
     };
     (jobs, signals, device)
 }
@@ -147,6 +150,33 @@ fn shut_down(path: PathBuf, jobs: Jobs, device: JoinHandle<()>) {
     drop(jobs);
     device.join().unwrap();
     let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn version_follows_the_last_boot_on_replug_and_warm_restart() {
+    let (path, jobs, signals, device) = bench("reported-version");
+    let status = || ask(&jobs, Job::OtpStatus);
+    let save = |version: [u8; 3]| {
+        let mut select = vec![0, 0xa4, 4, 0, rsk_rescue::RESCUE_AID.len() as u8];
+        select.extend_from_slice(rsk_rescue::RESCUE_AID);
+        assert!(ask(&jobs, Job::Apdu(select)).ends_with(&SW_OK));
+        let mut write = vec![0x80, 0x1c, 1, 0, 5, 0x10, 3];
+        write.extend_from_slice(&version);
+        assert!(ask(&jobs, Job::Apdu(write)).ends_with(&SW_OK));
+    };
+    save([5, 8, 0]);
+    assert_eq!(&status()[..3], &rsk_sdk::DEFAULT_VERSION);
+    ask(&jobs, Job::Replug(Unplug::Operator));
+    assert_eq!(&status()[..3], &[5, 8, 0]);
+    assert_eq!(signals.firmware_version(), [5, 8, 0]);
+    save([0, 0, 0]);
+    let mut select = vec![0, 0xa4, 4, 0, VENDOR_AID.len() as u8];
+    select.extend_from_slice(&VENDOR_AID);
+    assert!(ask(&jobs, Job::Apdu(select)).ends_with(&SW_OK));
+    assert!(ask(&jobs, Job::Apdu(vec![0, INS_REBOOT, 0, 0])).ends_with(&SW_OK));
+    assert_eq!(&status()[..3], &[0, 0, 0]);
+    assert_eq!(signals.firmware_version(), [0, 0, 0]);
+    shut_down(path, jobs, device);
 }
 
 /// Only a press advances the Yubico-OTP use counter — the first after each boot,

@@ -44,6 +44,42 @@ fn chip(size: u32) -> Chip {
 }
 
 #[test]
+fn otp_bootdis_next_survives_software_writes() {
+    // RP2350 OTP_BOOTDIS. NEXT is sticky until a core power transition.
+    let mut chip = chip(8);
+    let reg = otp::OTP_BASE + 0x160;
+    let bus = &mut chip.emu.bus;
+    assert_eq!(bus.read32(reg, 0), 0);
+    bus.write32(reg, 2, 0);
+    assert_eq!(bus.read32(reg, 0), 2);
+    for value in [0, 1, u32::MAX] {
+        bus.write32(reg, value, 0);
+        assert_eq!(bus.read32(reg, 0), 2, "NEXT lost after {value:#x}");
+    }
+}
+
+#[test]
+fn otp_bootdis_latches_on_core_power_down_without_changing_rows() {
+    let mut device = chip(8);
+    let rows = device.otp_rows();
+    let reg = otp::OTP_BASE + 0x160;
+    for (before, after) in [(0, 0), (2, 1), (1, 1), (3, 1)] {
+        device.emu.bus.write32(reg, before & 2, 0);
+        assert_eq!(device.emu.bus.read32(reg, 0), before);
+        device
+            .otp
+            .lock()
+            .unwrap()
+            .latch_bootdis_on_core_power_down();
+        assert_eq!(device.emu.bus.read32(reg, 0), after);
+    }
+    device.emu.bus.write32(reg, 1, 0);
+    assert_eq!(device.emu.bus.read32(reg, 0), 0);
+    assert_eq!(device.otp_rows(), rows);
+    assert!(device.otp_burned().is_none());
+}
+
+#[test]
 fn bundled_boards_resume_at_the_polling_instruction_after_a_wait() {
     polling_wait(false);
     polling_wait(true);
@@ -428,5 +464,268 @@ fn a_secure_fault_policy_runs_cleanup_before_the_terminal_range() {
             None,
             "next symbol is outside the terminal range"
         );
+    }
+}
+
+#[test]
+fn mounted_sha_observes_assertion_and_release() {
+    let mut device = chip(8);
+    let bus = &mut device.emu.bus;
+    let bit = 1 << 17;
+    bus.write32(0x4002_3000, bit, 0);
+    let initial = bus.read32(SHA256_BASE, 0);
+    assert_ne!(initial, 0);
+    bus.write32(SHA256_BASE, 1, 0);
+    for _ in 0..16 {
+        bus.write32(SHA256_BASE + 4, 42, 0);
+    }
+    let sum = bus.read32(SHA256_BASE + 8, 0);
+    bus.write32(0x4002_2000, bit, 0);
+    assert_eq!(bus.read32(SHA256_BASE, 0), 0);
+    bus.write32(0x4002_3000, bit, 0);
+    assert_eq!(bus.read32(SHA256_BASE, 0), initial);
+    assert_ne!(bus.read32(SHA256_BASE + 8, 0), sum);
+}
+
+#[test]
+fn reset_contract_is_visible_before_the_first_instruction() {
+    use super::restart::{Cause, Retention};
+    const P: u32 = 0x4010_0000;
+    const B: u32 = bootram::BOOTRAM_BASE;
+    const W: u32 = super::super::watchdog::WATCHDOG_BASE;
+    const O: u32 = otp::OTP_BASE;
+    let mut device = chip(8);
+    let rows = device.otp_rows();
+    let bus = &mut device.emu.bus;
+    for (a, v) in [
+        (B, 5),
+        (B + 0x800, 6),
+        (O + 12, 3),
+        (W + 12, 9),
+        (P + 0xd0, 7),
+        (O + 0x160, 2),
+        (P + 0xa8, 0x5afe_0002),
+        (0x2000_0000, 25),
+        (0x2000_0004, 26),
+        (0x2008_1000, 27),
+    ] {
+        bus.write32(a, v, 0);
+    }
+    bus.write32(W, 1 << 31, 0);
+    assert_eq!(device.watchdog_cause(), Some(Cause::WatchdogForce));
+    let mut keep = Retention::ALL;
+    keep.sram[1] = false;
+    for (cause, reason, scratch, ot, pt, lock) in [
+        (Cause::WatchdogForce, 2, 9, 2, 2, 6),
+        (Cause::Core1, 2, 9, 2, 2, 6),
+        (Cause::SysResetReq, 0, 9, 2, 2, 6),
+        (Cause::WatchdogTimer, 1, 9, 2, 2, 6),
+        (Cause::CorePowerDown, 0, 0, 1, 2, 0),
+        (Cause::PowmanPsm, 0, 0, 1, 1, 0),
+        (Cause::PowerOn, 0, 0, 0, 0, 0),
+    ] {
+        device = device.restart(cause, keep, &[55; 32]).unwrap();
+        assert_eq!(device.otp_rows(), rows);
+        assert!(device.otp_burned().is_none());
+        let bus = &mut device.emu.bus;
+        let warm = cause != Cause::PowerOn;
+        for (addr, expected) in [
+            (W + 8, reason),
+            (W + 12, scratch),
+            (O + 0x160, ot),
+            (P + 0xa8, pt),
+            (B + 0x800, lock),
+            (O + 12, if lock == 6 { 3 } else { 0 }),
+            (B, 5 * u32::from(warm)),
+            (P + 0xd0, 7 * u32::from(warm)),
+            (0x2000_0000, 25 * u32::from(warm)),
+            (0x2000_0004, 0),
+            (0x2008_1000, 27 * u32::from(warm)),
+        ] {
+            assert_eq!(bus.read32(addr, 0), expected, "{cause:?} {addr:#x}");
+        }
+    }
+}
+
+#[test]
+fn scheduled_usb_observes_cold_boot_before_resuming() {
+    use experiment::Action::*;
+    let mut device = chip(8);
+    device.plant_sram(0x2000_0000, &[0x33; 4]);
+    let data = [0x71; 1024];
+    let mut transfers = 0;
+    let device = device
+        .replay(
+            b"schedule",
+            &data,
+            &[
+                Connect,
+                Disconnect,
+                Connect,
+                Blocks { first: 1, count: 1 },
+                PowerOn { button: true },
+                Connect,
+                Observe,
+                Blocks { first: 0, count: 1 },
+                Disconnect,
+            ],
+            |chip, sector| {
+                assert_eq!(sector, &[0x71; 512]);
+                assert_eq!(
+                    chip.emu.bus.memory.sram_read32(0),
+                    if transfers == 0 { 0x33333333 } else { 0 }
+                );
+                transfers += 1;
+                Ok(())
+            },
+            |chip| {
+                assert!(chip.bootsel.load(Ordering::Relaxed));
+                assert_eq!(chip.cycles(), 0);
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert_eq!(transfers, 2);
+    assert!(
+        device
+            .replay(
+                b"schedule",
+                &data,
+                &[
+                    PowerOn { button: false },
+                    Connect,
+                    Blocks { first: 0, count: 1 }
+                ],
+                |_, _| panic!("missing observation"),
+                |_| Ok(())
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn rejected_schedules_do_not_send_or_hide_missing_cuts() {
+    use experiment::{Action::*, Cut};
+    for actions in [
+        vec![
+            Connect,
+            Blocks {
+                first: usize::MAX,
+                count: 2,
+            },
+        ],
+        vec![Connect, Blocks { first: 0, count: 1 }],
+        vec![Arm(Cut::Erase(0)), PowerOn { button: false }],
+        vec![Arm(Cut::Program(1)), Arm(Cut::Erase(1))],
+        vec![PowerOn { button: false }],
+    ] {
+        assert!(
+            chip(8)
+                .replay(
+                    b"schedule",
+                    &[0; 511],
+                    &actions,
+                    |_, _| panic!(),
+                    |_| Ok(())
+                )
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn rom_watchdog_requires_the_selected_domains_and_a_real_request() {
+    let mut device = chip(8);
+    device.emu.bus.write32(PSM_BASE + 8, !1, 0);
+    assert!(
+        device
+            .restart_rom_watchdog(b"reset", [true; 10], true)
+            .is_err()
+    );
+    let mut device = chip(8);
+    device.emu.bus.write32(WATCHDOG_BASE, 1 << 31, 0);
+    assert!(
+        device
+            .restart_rom_watchdog(b"reset", [true; 10], true)
+            .is_err()
+    );
+    let mut device = chip(8);
+    let b = &mut device.emu.bus;
+    b.write32(otp::OTP_BASE + 12, 3, 0);
+    b.write32(bootram::BOOTRAM_BASE + 0x800, 7, 0);
+    b.write32(bootram::BOOTRAM_BASE, 9, 0);
+    b.write32(PSM_BASE + 8, !1, 0);
+    b.write32(WATCHDOG_BASE, 1 << 31, 0);
+    let mut next = device
+        .restart_rom_watchdog(b"reset", [true; 10], true)
+        .unwrap();
+    let b = &mut next.emu.bus;
+    assert_eq!(b.read32(WATCHDOG_BASE + 8, 0), 2);
+    assert_eq!(b.read32(otp::OTP_BASE + 12, 0), 0);
+    assert_eq!(b.read32(bootram::BOOTRAM_BASE + 0x800, 0), 0);
+    assert_eq!(b.read32(bootram::BOOTRAM_BASE, 0), 9);
+}
+
+#[test]
+fn otp_votes_ecc_and_locks_share_the_mounted_apertures() {
+    let mut device = chip(8);
+    let mut rows = device.otp_rows();
+    rows[otp::CRIT1_ROW..otp::CRIT1_ROW + 3].fill(1);
+    rows[otp::KEY1_VALID_ROW] = 0x010001;
+    rows[otp::KEY1_VALID_ROW + 1] = 0x010000;
+    rows[192] = otp::ecc_encode(0x3311) ^ 1;
+    rows[193] = otp::ecc_encode(0x1234) ^ 3;
+    {
+        let mut otp = device.otp.lock().unwrap();
+        otp.rows.clone_from(&rows);
+        otp.power_up();
+    }
+    let bus = &mut device.emu.bus;
+    let o = otp::OTP_BASE;
+    assert_eq!(bus.read32(o + 0x148, 0) & 1, 1);
+    assert_eq!(bus.read32(o + 0x14c, 0), 2);
+    assert_eq!(bus.read16(otp::OTP_DATA_BASE + 384, 0), 0x3311);
+    assert_eq!(bus.read32(otp::OTP_DATA_BASE + 0x4000 + 768, 0), rows[192]);
+    assert!(!bus.bus_fault(0));
+    assert_eq!(bus.read16(otp::OTP_DATA_BASE + 0x8000 + 386, 0), 0);
+    assert!(bus.bus_fault(0));
+    bus.clear_bus_fault(0);
+    bus.write32(o + 12, 0xffff_fff3, 0);
+    bus.write32(o + 0x3000 + 12, 3, 0);
+    assert_eq!(bus.read32(o + 12, 0), 3);
+    assert_eq!(bus.read16(otp::OTP_DATA_BASE + 384, 0), 0xffff);
+    assert_eq!(device.otp_rows(), rows);
+    assert!(device.otp_burned().is_none());
+}
+
+#[test]
+fn watchdog_selection_controls_otp_as_a_unit() {
+    use super::restart::Retention;
+    for selected in [true, false] {
+        let mut d = chip(8);
+        let b = &mut d.emu.bus;
+        b.write32(otp::OTP_BASE + 12, 1, 0);
+        b.write32(otp::OTP_BASE + 0x128, 0, 0);
+        b.write32(otp::OTP_BASE + 0x168, 4, 0);
+        b.write32(
+            PSM_BASE + 8,
+            if selected { 0x01ff_fffe } else { 0x01ff_fffc },
+            0,
+        );
+        b.write32(WATCHDOG_BASE, 1 << 31, 0);
+        let mut n = d
+            .restart_selected_watchdog(
+                if selected {
+                    Retention::ALL
+                } else {
+                    Retention::NONE
+                },
+                b"reset",
+            )
+            .unwrap();
+        let b = &mut n.emu.bus;
+        assert_eq!(b.read32(otp::OTP_BASE + 12, 0), u32::from(!selected));
+        assert_eq!(b.read32(otp::OTP_BASE + 0x128, 0), u32::from(selected));
+        assert_eq!(b.read32(otp::OTP_BASE + 0x168, 0), 4 * u32::from(!selected));
     }
 }

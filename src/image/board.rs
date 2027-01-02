@@ -120,6 +120,7 @@ enum Owner {
     Sockets,
     Usbip {
         rets: Sender<Ret>,
+        picoboot: super::picoboot::Read,
         inspection: Option<Box<crate::usb_port::Inspection>>,
         /// Transfer id -> the URB's seqnum, direction, OUT length and endpoint.
         urbs: HashMap<u64, (u32, bool, usize, u8)>,
@@ -527,8 +528,11 @@ impl Board {
         self.cut_at = None;
         self.cut_cycles = None;
         self.hc = Hc::new(self.chip.usb.clone());
-        if let (Owner::Usbip { .. }, Some(dev)) = (&self.owner, &self.device) {
-            self.hc.set_endpoints(dev.endpoints());
+        if let Owner::Usbip { picoboot, .. } = &mut self.owner {
+            *picoboot = Default::default();
+            if let Some(dev) = &self.device {
+                self.hc.set_endpoints(dev.endpoints());
+            }
         }
         if self.bootsel {
             self.chip.press_bootsel(true);
@@ -709,10 +713,14 @@ impl Board {
     fn reset_host_port(&mut self) {
         self.timing("reset", 0, 0, 0);
         if let Owner::Usbip {
-            urbs, inspection, ..
+            urbs,
+            inspection,
+            picoboot,
+            ..
         } = &mut self.owner
         {
             urbs.clear();
+            *picoboot = Default::default();
             if let Some(i) = inspection {
                 i.reset();
             }
@@ -917,6 +925,7 @@ impl Board {
                     rets,
                     urbs,
                     inspection,
+                    picoboot: Default::default(),
                 };
                 if matches!(self.configure, Configure::AwaitingHost) && !dead {
                     self.reset_host_port();
@@ -929,17 +938,19 @@ impl Board {
                 self.timing("unlink", seqnum, 0, 0);
                 let mut found = false;
                 if let Owner::Usbip {
-                    urbs, inspection, ..
+                    urbs,
+                    inspection,
+                    picoboot,
+                    ..
                 } = &mut self.owner
+                    && let Some((&id, &(_, _, _, ep))) = urbs.iter().find(|(_, u)| u.0 == seqnum)
                 {
-                    let id = urbs.iter().find(|(_, u)| u.0 == seqnum).map(|(id, _)| *id);
-                    if let Some(id) = id {
-                        urbs.remove(&id);
-                        if let Some(i) = inspection {
-                            i.unlink(seqnum);
-                        }
-                        found = self.hc.cancel(id);
+                    urbs.remove(&id);
+                    picoboot.abort(ep);
+                    if let Some(i) = inspection {
+                        i.unlink(seqnum);
                     }
+                    found = self.hc.cancel(id);
                 }
                 let _ = pending.send(found);
             }
@@ -1115,6 +1126,7 @@ impl Board {
             rets,
             urbs,
             inspection,
+            picoboot,
         } = &mut self.owner
         else {
             return;
@@ -1133,12 +1145,16 @@ impl Board {
             println!("{line}");
         }
         let out_len = urb.out.len();
+        let want = match self.boot_mode {
+            BootMode::UsbBootloader => picoboot.submit(&urb),
+            BootMode::Image => urb.want,
+        };
         let id = self.hc.submit(Transfer {
             ep: urb.ep,
             dir_in,
             setup: urb.setup,
             out: urb.out,
-            want: urb.want,
+            want,
         });
         urbs.insert(id, (urb.seqnum, dir_in, out_len, urb.ep));
     }
@@ -1224,9 +1240,13 @@ impl Board {
             rets,
             urbs,
             inspection,
+            picoboot,
         } = &mut self.owner
         {
             if let Some((seqnum, dir_in, out_len, ep)) = urbs.remove(&c.id) {
+                if !matches!(c.outcome, Outcome::Done(_)) {
+                    picoboot.abort(ep);
+                }
                 if self.opts.touch
                     && self.touch_led.is_none()
                     && dir_in

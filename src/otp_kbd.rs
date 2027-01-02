@@ -111,11 +111,11 @@ impl RequestHandler for OtpHandler {
         }
         let mut out = [0u8; REPORT_SIZE];
         let up = self.signals.up_pending_for(crate::signals::SCOPE_OTP);
-        self.shared
-            .lock()
-            .expect("otp mutex poisoned")
+        let mut shared = self.shared.lock().expect("otp mutex poisoned");
+        shared
             .hid
-            .get_report(&mut out, up);
+            .set_firmware_version(self.signals.firmware_version());
+        shared.hid.get_report(&mut out, up);
         buf[..REPORT_SIZE].copy_from_slice(&out);
         Some(REPORT_SIZE)
     }

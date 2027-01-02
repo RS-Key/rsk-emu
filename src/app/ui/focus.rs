@@ -3,6 +3,7 @@
 
 use super::*;
 
+#[cfg(not(target_arch = "wasm32"))]
 mod empty;
 
 fn layout(r: Rect) -> (Rect, Rect) {
@@ -18,6 +19,11 @@ fn layout(r: Rect) -> (Rect, Rect) {
 impl Desktop {
     pub(super) fn focus_keys(&mut self, ui: &mut Ui, r: Rect) {
         let (_, right) = layout(r);
+        let right = if ui.max_rect().width() < COMPACT_WIDTH {
+            cell(row(r, 8., 40.), 12., r.width() - 68.)
+        } else {
+            right
+        };
         let mut picker = child(ui, "focus-keys", row(right, 0., 42.));
         let mut next = None;
         let ui = &mut picker;
@@ -119,7 +125,7 @@ pub(super) fn show(
     r: Rect,
     prefs: Preferences,
     keys: bool,
-    update: Option<&profile::history::Update>,
+    #[cfg(not(target_arch = "wasm32"))] update: Option<&profile::history::Update>,
 ) -> Rect {
     let (left, right) = layout(r);
     let short = right.height() < 595.;
@@ -181,6 +187,7 @@ pub(super) fn show(
     }
     let gap = if short { 14. } else { 29. };
     let section = workspace::notices(ui, d, below(right, y + 55. + gap));
+    #[cfg(not(target_arch = "wasm32"))]
     let section = profile_changes::notice(ui, d, section, update);
     line(ui, row(section, 0., 1.));
     let (title, context, symbol) = if unavailable || !d.active() {
@@ -265,7 +272,7 @@ pub(super) fn show(
         ui.painter().rect_filled(a, 7, tone(ui, SIDE));
         outline(ui, a, LINE);
         let head = inset(row(a, 6., 26.), 14.);
-        let (vid, pid) = profile::BOOTSEL_IDS;
+        let (vid, pid) = state::BOOTSEL_IDS;
         label(ui, head, "RP2350", body(), INK);
         style::right(ui, head, &format!("{vid:04x}:{pid:04x}"), SUB);
         let info = inset(row(a, 34., 26.), 14.);

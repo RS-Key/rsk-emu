@@ -313,7 +313,8 @@ impl Queued {
     /// leave every modal closing the moment it opened.
     fn release(&self, job: &Job) {
         if let Some(n) = self.slot(job) {
-            let _ = n.try_update(Ordering::Release, Ordering::Acquire, |n| {
+            #[allow(deprecated, reason = "Native workers also build on Rust before 1.95")]
+            let _ = n.fetch_update(Ordering::Release, Ordering::Acquire, |n| {
                 Some(n.saturating_sub(1))
             });
         }
@@ -428,6 +429,32 @@ pub fn job_queue() -> (Jobs, JobSource) {
     )
 }
 
+pub struct BootStore {
+    fs: &'static RefCell<Fs<crate::store::EmuStore>>,
+    seconds: u8,
+}
+
+fn load_boot_identity(fs: &mut Fs<EmuStore>, signals: &Signals) -> u8 {
+    let phy = rsk_phy::load(fs).unwrap_or_default();
+    let version = phy.firmware_version.unwrap_or(rsk_sdk::DEFAULT_VERSION);
+    fs.set_boot_version(version, crate::bcd::BCD_DEVICE);
+    signals.set_firmware_version(version);
+    phy.presence_timeout.unwrap_or(0)
+}
+
+/// USB and raw HID can answer INIT before the worker sees a job. Resolve
+/// the stored identity before either listener becomes visible.
+pub fn mount(cfg: &Config, signals: &Signals) -> std::io::Result<BootStore> {
+    let store = crate::store::open(cfg.store.clone(), cfg.power_cut, &cfg.serial)?;
+    let mut fs = Fs::new(store);
+    let seconds = load_boot_identity(&mut fs, signals);
+    // AppletHandler and TouchPresence retain this store for the worker lifetime.
+    Ok(BootStore {
+        fs: Box::leak(Box::new(RefCell::new(fs))),
+        seconds,
+    })
+}
+
 /// Build the device and answer jobs until every sender is gone.
 ///
 /// Everything lives in this one frame because the applets borrow the `RefCell`s
@@ -435,25 +462,14 @@ pub fn job_queue() -> (Jobs, JobSource) {
 /// reason.
 pub fn run(
     cfg: Config,
+    boot: BootStore,
     jobs: JobSource,
     signals: Arc<Signals>,
     lines: Option<Receiver<String>>,
     taps: Option<crate::taps::TapPad>,
     socket: Option<std::path::PathBuf>,
 ) {
-    let store = match crate::store::open(cfg.store.clone(), cfg.power_cut, &cfg.serial) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("emu: cannot mount the flash image: {e}");
-            return;
-        }
-    };
-    // `Box::leak`, not a local: `AppletHandler` requires `PR: 'static`, and the
-    // display's `TouchPresence` borrows the store and the DRBG — so those must
-    // outlive it. `firmware` reaches the same place with `StaticCell`; either way
-    // the process owns them for its whole life.
-    let fs: &'static RefCell<Fs<crate::store::EmuStore>> =
-        Box::leak(Box::new(RefCell::new(Fs::new(store))));
+    let BootStore { fs, seconds } = boot;
     let rng: &'static RefCell<EmuRng> = Box::leak(Box::new(RefCell::new(match &cfg.seed {
         Some(s) => EmuRng::from_seed(s),
         None => match EmuRng::from_os() {
@@ -469,9 +485,6 @@ pub fn run(
     // is a *type*, not a value — so the split is here and everything below is
     // generic over it. With `--display` it is the trusted screen in a window,
     // driven by the same `rsk_display` flow the board runs.
-    let seconds = rsk_phy::load(&mut fs.borrow_mut())
-        .and_then(|p| p.presence_timeout)
-        .unwrap_or(0);
     if cfg.display {
         let (mut parts, quit) = crate::display::open(taps, jobs.queued(), signals.clone(), socket);
         let _ = quit;
@@ -589,8 +602,11 @@ async fn serve<PR: crate::pinpad::Pad + 'static>(
     // `main.rs`'s boot block in its order, at process start, replug and warm reboot
     // alike. The seal migrations are no-ops without an OTP root; `scan_files` lays
     // down the OpenPGP DOs, without which SELECT succeeds over an empty PW-status DO.
-    let boot_block = || {
+    let boot_block = |restart: bool| {
         let mut fsb = rescan(fs);
+        if restart {
+            load_boot_identity(&mut fsb, &signals);
+        }
         if fsb.storage_state() == rsk_fs::storage::StorageState::Recovery {
             return Ok(());
         }
@@ -607,7 +623,7 @@ async fn serve<PR: crate::pinpad::Pad + 'static>(
         let _ = rsk_fido::credmgmt::settle_rp_records(&mut fsb);
         seeded
     };
-    if let Err(e) = boot_block() {
+    if let Err(e) = boot_block(false) {
         eprintln!("emu: cannot provision the device seed: {e:?}");
         return;
     }
@@ -706,7 +722,7 @@ async fn serve<PR: crate::pinpad::Pad + 'static>(
                 || rescue_reboot == Some(false)
                 || panel_reboot == Some(false)
             {
-                let _ = boot_block();
+                let _ = boot_block(true);
                 vendor_platform.led.set(led_config(&mut fs.borrow_mut()));
                 hooks.borrow_mut().warm = true;
                 ctap = AppletHandler::new(
@@ -946,7 +962,7 @@ async fn serve<PR: crate::pinpad::Pad + 'static>(
                 ccid.reset_card();
                 // `main.rs` ignores a failed `ensure_seed` too: the next command
                 // answers for whatever store the boot left.
-                let _ = boot_block();
+                let _ = boot_block(true);
                 vendor_platform.led.set(led_config(&mut fs.borrow_mut()));
                 hooks.borrow_mut().warm = false;
                 ctap = AppletHandler::new(

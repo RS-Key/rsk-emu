@@ -95,6 +95,14 @@ impl Sha256 {
 }
 
 impl MmioDevice for Sha256 {
+    fn reset_bit(&self) -> Option<u8> {
+        Some(rp2350_emu::bus::RESET_SHA256)
+    }
+
+    fn assert_reset(&mut self) {
+        *self = Self::new();
+    }
+
     fn read(&mut self, offset: u32, _size: u8, _ctx: &mut MmioCtx) -> u32 {
         let word = match offset & !3 {
             CSR => {

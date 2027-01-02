@@ -308,11 +308,14 @@ pub(super) fn toolbar(ui: &mut Ui, d: &mut Device, r: Rect) -> Rect {
     let w = 150.;
     if x > w + 350. && d.active() {
         let b = cell(a, x - w, w);
+        #[cfg(not(target_arch = "wasm32"))]
         if d.recording() {
             capture::stop(ui, d, b);
         } else {
             capture::start(ui, d, b, None);
         }
+        #[cfg(target_arch = "wasm32")]
+        d.record_button(ui, b);
         motion::changed(ui, ui.id().with("record-change"), b, d.recording(), BLUE);
         x -= w + 10.;
     }
@@ -524,12 +527,20 @@ pub(super) fn show(
     r: Rect,
     prefs: Preferences,
     keys: bool,
-    update: Option<&profile::history::Update>,
+    #[cfg(not(target_arch = "wasm32"))] update: Option<&profile::history::Update>,
 ) -> (bool, Rect) {
     board::led_dialog(ui.ctx(), d, prefs.pico);
     if prefs.view == View::Focus {
         d.tab = Tab::Workspace;
-        let head = focus::show(ui, d, r, prefs, keys, update);
+        let head = focus::show(
+            ui,
+            d,
+            r,
+            prefs,
+            keys,
+            #[cfg(not(target_arch = "wasm32"))]
+            update,
+        );
         if let Some(item) = d.confirm {
             item.confirm(d, ui.ctx());
         }
@@ -542,6 +553,7 @@ pub(super) fn show(
         area = below(area, 68.);
     }
     let area = notices(ui, d, area);
+    #[cfg(not(target_arch = "wasm32"))]
     let area = profile_changes::notice(ui, d, area, update);
     workspace(&mut child(ui, "workspace", area), d, area, prefs, keys);
     if let Some(item) = d.confirm {

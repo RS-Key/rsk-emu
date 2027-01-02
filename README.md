@@ -8,7 +8,7 @@ USB security key on Linux, macOS or Windows. Register a passkey, refuse a
 sign-in, then try again with the same key. You can press the button in the
 desktop app or let a test answer the request.
 
-**[Try the demo](https://demo.rskey.dev/)** · [Build](#building-from-source) · [Set up USB](#get-started) · [Run existing tests](https://docs.rskey.dev/emulator/existing-tests.html) · [SDKs](https://docs.rskey.dev/emulator/sdk.html) · [Manual](https://docs.rskey.dev/emulator/overview.html)
+**[Run in browser](https://emu.rskey.dev/)** · [Build](#building-from-source) · [Set up USB](#get-started) · [Run existing tests](https://docs.rskey.dev/emulator/existing-tests.html) · [SDKs](https://docs.rskey.dev/emulator/sdk.html) · [Manual](https://docs.rskey.dev/emulator/overview.html)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/emulator/focus-button-dark.webp">
@@ -21,10 +21,12 @@ desktop app or let a test answer the request.
 
 ## Get started
 
-Open the [WebAuthn Playground](https://demo.rskey.dev/) and select the
-virtual touchscreen. Choose **Create passkey**, then **Authenticate**.
-You can also [load your own display firmware](https://docs.rskey.dev/emulator/web.html) from
-a UF2 file. In both cases only the test page can use the virtual key.
+Open the [browser emulator](https://emu.rskey.dev/) and select
+**Requests → WebAuthn** to create a test passkey and sign in.
+The board runs in this tab. Choose **New key** to try a button
+board or [load your own UF2](https://docs.rskey.dev/emulator/web.html).
+The [WebAuthn Playground](https://demo.rskey.dev/) also lets you
+compare a virtual touchscreen with a system authenticator.
 
 For **your own application**, [build the desktop app](#building-from-source)
 and set up USB/IP on the same machine. The USB/IP client connects over
@@ -183,6 +185,25 @@ Sign in with `trial`. Run `rsk-emu stop trial` and repeat the last
 [Reset the application's test data separately](https://docs.rskey.dev/emulator/reproduction.html).
 
 </details>
+
+## Use the agent skill
+
+The [rsk-emu skill](skills/rsk-emu/SKILL.md) walks a coding agent through
+a disposable key, backend selection, input and USB diagnostics. Copy the
+whole `skills/rsk-emu` directory, including `references`, to one project
+location. Keep any existing local version until you compare the files.
+
+| Client | Destination | Explicit request |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/rsk-emu/` | `$rsk-emu` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/rsk-emu/` | `/rsk-emu` |
+| [Cursor](https://cursor.com/docs/context/skills) | `.cursor/skills/rsk-emu/` | Select `rsk-emu` in the slash menu |
+
+Start a session in the project and ask the agent to test a temporary
+Native button key with a timeline marker, without attaching USB.
+For clients without skill discovery, open this checkout and ask them to
+read `skills/rsk-emu/SKILL.md` and follow the linked references for that
+task. The skill uses the same [CLI](#work-from-a-terminal) in each client.
 
 ## Building from source
 

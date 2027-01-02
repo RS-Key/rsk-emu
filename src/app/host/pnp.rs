@@ -40,13 +40,12 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Node>> {
 #[cfg(windows)]
 pub(super) fn nodes() -> Result<Vec<Node>> {
     use std::io::{Read, Seek};
-    use std::os::windows::process::CommandExt;
 
     let system =
         PathBuf::from(std::env::var_os("SystemRoot").context("missing Windows directory")?)
             .join("System32");
     let mut file = tempfile::tempfile()?;
-    let mut child = Command::new(system.join("pnputil.exe"))
+    let mut child = crate::child::command(system.join("pnputil.exe"))
         .args([
             "/enum-devices",
             "/connected",
@@ -54,7 +53,6 @@ pub(super) fn nodes() -> Result<Vec<Node>> {
             "/format",
             "xml",
         ])
-        .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .stdout(file.try_clone()?)
         .stdin(Stdio::null())
         .spawn()?;
@@ -91,7 +89,7 @@ if ($nodes) {
 foreach ($n in $nodes) {
     [pscustomobject]@{ id=$n.InstanceId.ToUpperInvariant(); parent=([string]$parents[$n.InstanceId]).ToUpperInvariant(); status=$(if ($n.Status -eq 'OK') {'Started'} else {'Unavailable'}); class=[string]$n.Class } | ConvertTo-Json -Compress
 }"#;
-    let output = Command::new(system.join(r"WindowsPowerShell\v1.0\powershell.exe"))
+    let output = crate::child::command(system.join(r"WindowsPowerShell\v1.0\powershell.exe"))
         .args(["-NonInteractive", "-NoProfile", "-Command", script])
         .output()?;
     ensure!(output.status.success(), "PnP lookup failed");

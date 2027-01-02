@@ -73,6 +73,7 @@ pub(super) fn tone(ui: &Ui, role: Color32) -> Color32 {
 
 pub(super) fn configure(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
+    #[cfg(not(target_arch = "wasm32"))]
     let paths = if cfg!(target_os = "macos") {
         [
             "/System/Library/Fonts/SFNS.ttf",
@@ -89,6 +90,7 @@ pub(super) fn configure(ctx: &Context) {
             "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
         ]
     };
+    #[cfg(not(target_arch = "wasm32"))]
     for (name, family, path) in [
         ("system", FontFamily::Proportional, paths[0]),
         ("code", FontFamily::Monospace, paths[1]),

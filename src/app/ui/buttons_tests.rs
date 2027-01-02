@@ -62,6 +62,8 @@ fn the_same_buttons_send_gestures_or_answer_the_current_request() -> Result<()> 
                 Err(e) => return Err(e.into()),
             }
         };
+        // On macOS an accepted socket inherits the listener's nonblocking mode.
+        stream.set_nonblocking(false)?;
         stream.set_read_timeout(Some(timeout))?;
         let mut line = String::new();
         BufReader::new(&stream).read_line(&mut line)?;

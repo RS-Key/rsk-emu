@@ -5,6 +5,85 @@
 
 ## [Unreleased]
 
+## [0.1.3]
+
+### Shared interface
+
+- Open Requests on desktop or in a browser to send WebAuthn, CTAP2,
+  OpenPGP, PIV, OATH and raw messages to the selected virtual key.
+  Edit passkey options as a form or JSON. Inspect signatures and counters
+  separately from attestation trust. Desktop uses an export-only USB/IP key.
+- Use the desktop Focus, Workbench, Timeline and Board only controls in
+  the browser. Each virtual board has its own Picoem worker. Saved keys
+  stay in this browser, and only one tab can write a key at a time.
+- Press BOOT or Space in Lock mode to confirm a request on RP2350-One
+  and Token2 Pico in the browser. The LCD button wakes the screen.
+- Open RP2350-One, Token2 Pico and Touch LCD images from a release,
+  a preview or a local UF2. Check the board before updating a saved key.
+
+### Picoem
+
+- Apply RP2350 page and key permissions to the mounted OTP model. Fresh
+  virtual devices include factory page locks. Saved OTP files load unchanged.
+  The serial [experiment API](chip/EXPERIMENTS.md#otp-programming-experiments)
+  exposes command completion, in-memory faults and watchdog selection.
+  Burn records now contain the cycle and changed row index only.
+- The desktop and web builds use the Picoem fix for threaded bus handoff
+  when the serial observer is active.
+- Add [in-memory chip experiments](chip/EXPERIMENTS.md) for reset
+  domains, A4 watchdog selection, per-core observation and interrupted
+  sector repair. Mounted SHA256 now responds to reset line 17 and
+  Non-secure OTP accesses use their own lock fields.
+- The RP2350 OTP model exposes the BOOTDIS latch transition for a
+  simulated core power down. Callers must supply the event explicitly.
+  Saved device formats and ordinary restart behavior are unchanged.
+
+### Emulator
+
+- `cargo emu web` checks for the pinned wasm-bindgen CLI and Binaryen
+  before compiling. If a tool is missing, the error names it and gives
+  installation instructions. Missing assets now include the file path.
+
+- Native reads the reported firmware version from each key at startup,
+  on a virtual replug and on a warm reboot. CTAPHID, USB/IP and the
+  applets share that version. Diagnostics retain the firmware release.
+
+- Add a [portable agent skill](skills/rsk-emu/SKILL.md) for running
+  isolated virtual keys and diagnosing device connections.
+
+- When loading a custom Picoem ELF over USB/IP, set `usb.vid` and
+  `usb.pid` in the profile to match the board. The emulator checks
+  the pair against the firmware without writing it to the key.
+  This supports the Token2 Pico image in RS-Key 0.5.3.
+
+- Native button keys started with `--auto` now reject a CTAP reset
+  more than ten seconds after startup. A timer used to count as a
+  person reading a confirmation.
+
+- In BOOTSEL on Windows, `picotool info -a` and readback after a write
+  could time out when WinUSB requested a larger buffer than the ROM
+  response. Picoem now uses the length in the PICOBOOT command.
+
+- On Linux, losing the X11 window or its display can close the desktop.
+  Reopen it to reconnect to the running keys. The desktop now handles
+  failed geometry and input requests during shutdown.
+
+- On Windows, open **RS-Key Emulator** from Start or run
+  `RS-Key Emulator.exe` from the ZIP. Both launch the desktop without a
+  console window. Use `rsk-emu.exe` for terminal commands.
+
+- macOS uses the same RS-Key icon in Finder and in the running app.
+  The package now seals the icon and licenses with an ad hoc signature.
+  Apple has not notarized the app.
+
+- The build check and the compiler now look for Rust in Cargo's bin
+  directories and, on macOS, in Homebrew's standard locations. The
+  Windows app also looks for the MSVC linker installed with Visual Studio.
+
+- The built-in Native engine opens button and touchscreen keys saved by
+  the 0.1.2 release. It checks the original executable, source archive
+  and firmware revision. Custom builds still need their matching worker.
+
 ## [0.1.2]
 
 ### Emulator

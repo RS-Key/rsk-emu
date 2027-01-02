@@ -54,9 +54,11 @@ fn serve_on_a_socket_with(answers: bool) -> TcpStream {
             }
         }
     });
+    let signals = Arc::new(Signals::default());
+    signals.set_firmware_version([255, 0, 3]);
     let shared = Arc::new(Shared {
         jobs,
-        signals: Arc::new(Signals::default()),
+        signals,
         cids: Mutex::new(CidAllocator::new()),
         lock: Mutex::new(ChannelLock::default()),
         boot: Instant::now(),
@@ -85,6 +87,23 @@ fn allocate(client: &mut TcpStream, nonce: u8) -> u32 {
     client.write_all(&f).unwrap();
     let r = read_frame(client);
     u32::from_le_bytes([r[15], r[16], r[17], r[18]])
+}
+
+#[test]
+fn init_and_version_report_the_same_boot_snapshot() {
+    let mut client = serve_on_a_socket();
+    client
+        .write_all(&init_frame(CID_BROADCAST, CTAPHID_INIT, 8, &[4; 8]))
+        .unwrap();
+    let init = read_frame(&mut client);
+    assert_eq!(&init[20..23], &[255, 0, 3]);
+    let cid = u32::from_le_bytes(init[15..19].try_into().unwrap());
+    client
+        .write_all(&init_frame(cid, CTAPHID_VERSION, 0, &[]))
+        .unwrap();
+    let reply = read_frame(&mut client);
+    assert_eq!(reply[4], CTAPHID_VERSION);
+    assert_eq!(&reply[7..11], &[255, 0, 3, 0]);
 }
 
 /// A socket that hands out scripted chunks and then says "nothing yet", the way a

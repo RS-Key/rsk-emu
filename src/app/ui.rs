@@ -1,36 +1,69 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 RS-Key contributors
 
+#[cfg(not(target_arch = "wasm32"))]
 mod autosave;
+#[cfg(target_arch = "wasm32")]
+mod browser;
+#[cfg(target_arch = "wasm32")]
+use browser::{Desktop, Device, session};
+mod key;
+
+// Desktop enforces MIN_WINDOW. Only a browser canvas can be phone-sized.
+const COMPACT_WIDTH: f32 = if cfg!(target_arch = "wasm32") {
+    920.
+} else {
+    0.
+};
+use key::Tab;
 mod board;
 mod board_only;
 mod buttons;
+#[cfg(not(target_arch = "wasm32"))]
 mod capture;
+#[cfg(not(target_arch = "wasm32"))]
 mod catalog;
+#[cfg(not(target_arch = "wasm32"))]
 mod closing;
+mod composer;
+#[cfg(not(target_arch = "wasm32"))]
 mod connection;
+#[cfg(not(target_arch = "wasm32"))]
 mod dialogs;
 mod diff;
+#[cfg(not(target_arch = "wasm32"))]
 mod editor;
+#[cfg(not(target_arch = "wasm32"))]
 mod features;
 mod focus;
+#[cfg(not(target_arch = "wasm32"))]
 mod form;
+#[cfg(not(target_arch = "wasm32"))]
 mod hardware;
 mod inspector;
+#[cfg(not(target_arch = "wasm32"))]
 mod lcd;
 mod metadata;
 mod motion;
+#[cfg(not(target_arch = "wasm32"))]
 mod offline;
 mod preferences;
+#[cfg(not(target_arch = "wasm32"))]
 mod profile_changes;
+#[cfg(not(target_arch = "wasm32"))]
 mod profiles;
+#[cfg(not(target_arch = "wasm32"))]
 mod recordings;
+#[cfg(not(target_arch = "wasm32"))]
 mod sections;
+#[cfg(not(target_arch = "wasm32"))]
 mod session;
 mod shell;
 mod shortcuts;
+#[cfg(not(target_arch = "wasm32"))]
 mod sidebar;
 mod style;
+#[cfg(not(target_arch = "wasm32"))]
 mod tests_tab;
 mod theme;
 mod workspace;
@@ -39,8 +72,10 @@ use super::*;
 use eframe::egui;
 use egui::{Rect, Ui, vec2};
 use preferences::{Preferences, View};
+#[cfg(not(target_arch = "wasm32"))]
 use sections::Section;
-use session::{Device, Job, Tab};
+#[cfg(not(target_arch = "wasm32"))]
+use session::{Device, Job};
 use state::State;
 use std::collections::BTreeMap;
 use style::*;
@@ -52,9 +87,19 @@ fn wake_after(ctx: &egui::Context, delay: Duration) {
     ctx.request_repaint_after(delay + frame);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 const MIN_WINDOW: egui::Vec2 = vec2(940., 660.);
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn open(key: Option<NewKey>, path: Option<PathBuf>) -> Result<()> {
+    #[cfg(any(target_os = "macos", windows))]
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("ui/assets/app.png"))?;
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let icon = egui::IconData {
+        rgba: include_bytes!("ui/assets/mark.rgba").to_vec(),
+        width: 128,
+        height: 128,
+    };
     let options = eframe::NativeOptions {
         // Native Wayland leaves placement and stacking to the compositor.
         #[cfg(target_os = "linux")]
@@ -65,11 +110,7 @@ pub fn open(key: Option<NewKey>, path: Option<PathBuf>) -> Result<()> {
             }
         })),
         viewport: egui::ViewportBuilder::default()
-            .with_icon(egui::IconData {
-                rgba: include_bytes!("ui/assets/mark.rgba").to_vec(),
-                width: 128,
-                height: 128,
-            })
+            .with_icon(icon)
             .with_inner_size([1440., 900.])
             .with_min_inner_size(MIN_WINDOW),
         ..Default::default()
@@ -102,20 +143,24 @@ pub fn open(key: Option<NewKey>, path: Option<PathBuf>) -> Result<()> {
     )
     .map_err(|e| anyhow::anyhow!("{e}"))
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn defaults() -> NewKey {
     match Cli::parse_from(["rsk-emu", "start"]).cmd {
         Some(Cmd::Start(k)) => k,
         _ => unreachable!(),
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn text(p: &Option<PathBuf>) -> String {
     p.as_ref()
         .map(|p| p.display().to_string())
         .unwrap_or_default()
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn path(s: &str) -> Option<PathBuf> {
     (!s.is_empty()).then(|| s.into())
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn field(s: &str) -> Option<String> {
     (!s.trim().is_empty()).then(|| s.trim().to_owned())
 }
@@ -170,7 +215,10 @@ enum Page {
     Workbench,
     New,
     Library,
+    #[cfg(not(target_arch = "wasm32"))]
     Recordings(Box<recordings::Browser>),
+    #[cfg(target_arch = "wasm32")]
+    Recordings,
     Key(PathBuf),
     Report,
 }
@@ -185,6 +233,7 @@ impl Page {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 struct Desktop {
     page: Page,
@@ -217,6 +266,7 @@ struct Desktop {
     scan_error: String,
     next: Option<Instant>,
 }
+#[cfg(not(target_arch = "wasm32"))]
 impl Desktop {
     fn new(key: Option<NewKey>, initial: Option<PathBuf>) -> Self {
         let create = key.is_some();
@@ -583,6 +633,7 @@ impl Desktop {
         }
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 impl eframe::App for Desktop {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         if self.save_after.is_some() {
@@ -604,6 +655,7 @@ impl eframe::App for Desktop {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ctx.style().visuals.panel_fill))
             .show(ctx, |ui| self.show(ui));
+        self.request_frame(ctx);
         self.persist_settings(ctx, previous);
     }
 }

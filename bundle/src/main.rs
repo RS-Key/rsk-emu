@@ -240,6 +240,10 @@ fn main() -> Result<()> {
             || opts == ["local", "web"],
         "usage: cargo emu [doctor|images|host|web|local [web]]"
     );
+    let is_web = opts == ["web"];
+    if is_web {
+        web::check_tools()?;
+    }
     let rust = capture(Command::new("rustc").arg("-vV"))?;
     let host = rust
         .lines()
@@ -251,7 +255,6 @@ fn main() -> Result<()> {
     if opts == ["local", "web"] {
         return local(true, web::TARGET);
     }
-    let is_web = opts == ["web"];
     let inputs = if is_web {
         sources(web::TARGET, "web/Cargo.toml")?
     } else {
@@ -297,7 +300,7 @@ fn main() -> Result<()> {
                 "{tool} did not run"
             );
             if tool == build_env::ARM_GCC {
-                build_env::check_gateway(Path::new(tool))?;
+                build_env::check_gateway(Command::new(tool))?;
             }
             println!("{tool} found");
         }
@@ -388,6 +391,9 @@ fn main() -> Result<()> {
         }
     }
     let mut cmd = cargo("build");
+    if host.ends_with("-windows-msvc") {
+        cmd.args(["--features", "windows-launcher"]);
+    }
     cmd.args([
         "--locked",
         "--target",
@@ -422,7 +428,7 @@ fn main() -> Result<()> {
         );
         verify_embedded(&bytes, &image, name)?;
     }
-    fs::copy(built, &bin)?;
+    fs::copy(&built, &bin)?;
     let cap: Value = serde_json::from_str(&capture(Command::new(&bin).args([
         "doctor",
         "--json",
@@ -432,10 +438,15 @@ fn main() -> Result<()> {
         cap["bundled_revision"] == firmware_revision && cap["emulator_revision"] == revision,
         "embedded sources differ from the build inputs"
     );
-    let manifest = json!({"version":cap["version"],"host":host,"revision":revision,"firmware_revision":firmware_revision,"picoem":source,
+    let mut manifest = json!({"version":cap["version"],"host":host,"revision":revision,"firmware_revision":firmware_revision,"picoem":source,
         "crates":crates,"rustc":rust,"profile":"release","button_features":[],"display_features":["display"],
         "sha256":{"button":firmware["button"],"display":firmware["display"],"bootrom":rom_hash,
                   "worker":cap["worker_hash"],"source":cap["source_hash"],"binary":digest(&bin)?}});
+    if host.ends_with("-windows-msvc") {
+        let gui = dir.join("RS-Key Emulator.exe");
+        fs::copy(built.with_file_name("rsk-emu-gui.exe"), &gui)?;
+        manifest["sha256"]["launcher"] = json!(digest(&gui)?);
+    }
     fs::write(
         dir.join("build.json"),
         serde_json::to_string_pretty(&manifest)?,

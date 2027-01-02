@@ -7,13 +7,40 @@ mod worker;
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::PathBuf};
 
+fn windows_icon() {
+    println!("cargo:rerun-if-changed=packaging/icon.rc");
+    println!("cargo:rerun-if-changed=packaging/rsk-emu.ico");
+    let res = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("icon.res");
+    #[cfg(windows)]
+    let compiler = find_msvc_tools::find_windows_sdk(&env::var("CARGO_CFG_TARGET_ARCH").unwrap())
+        .and_then(|sdk| {
+            sdk.path()
+                .map(|dir| dir.join("rc.exe"))
+                .find(|path| path.is_file())
+        })
+        .unwrap_or_else(|| PathBuf::from("rc.exe"));
+    #[cfg(not(windows))]
+    let compiler = "llvm-rc";
+    let rc = std::process::Command::new(compiler)
+        .current_dir("packaging")
+        .arg("/fo")
+        .arg(&res)
+        .arg("icon.rc")
+        .status()
+        .expect("run the Windows SDK resource compiler");
+    assert!(rc.success(), "failed to compile the Windows icon");
+    for bin in ["rsk-emu", "rsk-emu-gui"] {
+        println!("cargo:rustc-link-arg-bin={bin}={}", res.display());
+        println!("cargo:rustc-link-arg-bin={bin}=/Brepro");
+        println!("cargo:rustc-link-arg-bin={bin}=/PDBALTPATH:%_PDB%");
+    }
+}
+
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(native_worker)");
     println!("cargo:rustc-env=RSK_HOST={}", env::var("TARGET").unwrap());
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-        // Derive the PE timestamp and PDB identity from the image contents.
-        println!("cargo:rustc-link-arg-bin=rsk-emu=/Brepro");
-        println!("cargo:rustc-link-arg-bin=rsk-emu=/PDBALTPATH:%_PDB%");
+        windows_icon();
     }
     println!("cargo:rerun-if-env-changed=RSK_RELEASE_VERSION");
     let source = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
