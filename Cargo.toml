@@ -170,27 +170,27 @@ default-members = ["."]
 
 [workspace.dependencies]
 rp2350-emu = { git = "https://github.com/RS-Key/picoem", rev = "6ce483e2977926489643f9422d45fd17a73eb9ba" }
-rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-devconf = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-device = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-display = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-fido = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-fs = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-led = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-mgmt = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-oath = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-openpgp = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-otp = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-phy = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-piv = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-rescue = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-rsa = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-sdk = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-secret = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-store = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-ui = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-usb = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-rsk-vendor = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
+rsk-crypto = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-devconf = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-device = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-display = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-fido = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-fs = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-led = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-mgmt = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-oath = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-openpgp = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-otp = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-phy = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-piv = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-rescue = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-rsa = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-sdk = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-secret = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-store = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-ui = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-usb = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+rsk-vendor = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
 
 # Match the root's dev optimization: fixed no-alloc buffers otherwise acquire
 # debug-only move temporaries large enough to overflow a host test thread.
@@ -206,7 +206,7 @@ opt-level = "s"
 [patch.crates-io]
 # The 0.30 X11 backend can panic after DestroyNotify or a display disconnect.
 winit = { path = "third_party/winit" }
-crypto-bigint = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-p256 = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-p384 = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
-sequential-storage = { git = "https://github.com/RS-Key/RS-Key", rev = "06fd66b61e8f8b671ffdc225cabf4fb4fd2e6ca5" }
+crypto-bigint = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+p256 = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+p384 = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
+sequential-storage = { git = "https://github.com/RS-Key/RS-Key", rev = "571d4183a0ca97055aa5af5c28e1775a6afd6259" }
