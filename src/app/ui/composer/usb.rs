@@ -55,7 +55,8 @@ impl Bus {
             card: Card::default(),
         };
         bus.socket.set_nodelay(true)?;
-        bus.socket.set_read_timeout(Some(Duration::from_secs(3)))?;
+        let transfer_timeout = Some(Duration::from_secs(3));
+        bus.socket.set_read_timeout(transfer_timeout)?;
         bus.socket.set_write_timeout(Some(Duration::from_secs(2)))?;
         let import = OpHeader {
             version: VERSION,
@@ -86,7 +87,12 @@ impl Bus {
             info[DEV_PATH_LEN..DEV_PATH_LEN + BUSID_LEN] == id,
             "Wrong USB bus"
         );
-        let descriptor = bus.descriptor(0x80, 1, 0, 18)?;
+        // Picoem acknowledges import before the cold firmware has started USB.
+        bus.socket.set_read_timeout(Some(Duration::from_secs(30)))?;
+        let descriptor = bus
+            .descriptor(0x80, 1, 0, 18)
+            .context("Read the USB device descriptor after startup")?;
+        bus.socket.set_read_timeout(transfer_timeout)?;
         let config = bus.descriptor(0x80, 2, 0, 9)?;
         let len = u16::from_le_bytes(
             config
@@ -240,3 +246,7 @@ impl Bus {
         self.hid(cid, CTAPHID_CBOR, bytes)
     }
 }
+
+#[cfg(test)]
+#[path = "usb_tests.rs"]
+mod tests;

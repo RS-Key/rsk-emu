@@ -194,6 +194,7 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
           python3 packaging/smoke.py target/rsk-emu/rsk-emu --version "$version" --revision "$GITHUB_SHA"
           RSK_EMU_ELF="$PWD/target/rsk-emu/images/button.elf" cargo test --locked --test owner -- --ignored --exact picoem_bootsel_replaces_the_device_on_the_same_export
+          RSK_EMU_TEST_APP="$PWD/target/rsk-emu/rsk-emu" cargo test --locked --bin rsk-emu -- --ignored --exact app::ui::composer::usb::tests::requests_attach_to_a_cold_button_board
       - name: Check USB export without a driver
         env:
           RSK_EMU_MACUSBIP: ${{ runner.temp }}/absent
