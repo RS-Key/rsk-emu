@@ -80,10 +80,6 @@ impl Client {
     pub fn open(&self) -> bool {
         self.pane != Pane::Closed
     }
-    fn visible(&self) -> bool {
-        self.open() || self.flight.is_some()
-    }
-    #[cfg(target_arch = "wasm32")]
     pub(super) fn pending(&self) -> bool {
         self.flight.is_some()
     }
@@ -423,13 +419,13 @@ impl Desktop {
         let Some(path) = self.running().map(|d| d.path.clone()) else {
             let mut empty = child(ui, "unavailable", r);
             empty.disable();
-            shell::request_button(&mut empty, r, compact, false);
+            shell::request_button(&mut empty, r, compact, None);
             return;
         };
         let Some(d) = self.devices.get_mut(&path) else {
             return;
         };
-        if shell::request_button(ui, r, compact, d.client.visible()) {
+        if shell::request_button(ui, r, compact, Some(&d.client)) {
             if d.client.flight.is_some() {
                 d.client.cancel("Request cancelled");
             } else {
@@ -452,28 +448,7 @@ impl Desktop {
             if !selected {
                 continue;
             }
-            if let Some(f) = &d.client.flight {
-                let label = f.plan.label;
-                let top = if ctx.screen_rect().width() < COMPACT_WIDTH {
-                    103.
-                } else {
-                    72.
-                };
-                egui::Area::new(egui::Id::new(("pending", path)))
-                    .anchor(egui::Align2::CENTER_TOP, [0., top])
-                    .order(egui::Order::Foreground)
-                    .show(ctx, |ui| {
-                        egui::Frame::popup(ui.style()).show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(label);
-                                ui.spinner();
-                                if ui.button("Cancel").clicked() {
-                                    d.client.cancel("Request cancelled")
-                                }
-                            });
-                        });
-                    });
-            } else if d.client.open() {
+            if d.client.open() {
                 let name = d.name().to_owned();
                 let cursor = d.inspector.cursor();
                 next = d.client.modal(ctx, path, &d.status, &name);

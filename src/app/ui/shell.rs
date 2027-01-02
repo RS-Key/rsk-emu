@@ -71,11 +71,28 @@ fn action(ui: &mut Ui, r: Rect, name: &str, glyph: Icon, active: bool) -> bool {
     res.clicked()
 }
 
-pub(super) fn request_button(ui: &mut Ui, r: Rect, compact: bool, active: bool) -> bool {
-    if compact {
-        tool(ui, r, "Requests", Icon::Arrow).clicked()
+pub(super) fn request_button(
+    ui: &mut Ui,
+    r: Rect,
+    compact: bool,
+    client: Option<&composer::Client>,
+) -> bool {
+    let pending = client.is_some_and(composer::Client::pending);
+    let (label, glyph) = if pending {
+        ("Cancel", Icon::Close)
     } else {
-        action(ui, r, "Requests", Icon::Arrow, active)
+        ("Requests", Icon::Arrow)
+    };
+    if compact {
+        tool(ui, r, if pending { "Cancel request" } else { label }, glyph).clicked()
+    } else {
+        action(
+            ui,
+            r,
+            label,
+            glyph,
+            pending || client.is_some_and(composer::Client::open),
+        )
     }
 }
 

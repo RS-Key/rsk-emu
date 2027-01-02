@@ -156,7 +156,13 @@ pub async fn mount(canvas: web_sys::HtmlCanvasElement, settings: String) -> Resu
                 configure(ctx);
                 INBOX.with_borrow_mut(|inbox| inbox.wake = Some(ctx.clone()));
                 let mut desk = Desktop::default();
-                desk.prefs.light = ctx.system_theme() == Some(egui::Theme::Light);
+                desk.prefs.light = web_sys::window()
+                    .and_then(|w| {
+                        w.match_media("(prefers-color-scheme: light)")
+                            .ok()
+                            .flatten()
+                    })
+                    .is_some_and(|query| query.matches());
                 if let Ok(mut prefs) = serde_json::from_str::<Preferences>(&settings)
                     && (60..=160).contains(&prefs.zoom)
                     && (20..=10000).contains(&prefs.hold_ms)
