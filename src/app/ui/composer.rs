@@ -5,6 +5,7 @@
 use super::*;
 use std::collections::VecDeque;
 mod commands;
+mod layout;
 mod transport;
 #[cfg(not(target_arch = "wasm32"))]
 mod usb;
@@ -44,19 +45,6 @@ pub(super) struct Client {
     device: u32,
 }
 
-fn send_button(ui: &mut Ui, ready: bool) -> bool {
-    ui.add_enabled(
-        ready,
-        egui::Button::new(
-            egui::RichText::new("Send")
-                .color(tone(ui, ON_ACTION))
-                .strong(),
-        )
-        .fill(tone(ui, PRIMARY))
-        .min_size(vec2(122., 36.)),
-    )
-    .clicked()
-}
 fn session(status: &Value) -> &str {
     status["session"].as_str().unwrap_or_default()
 }
@@ -220,83 +208,22 @@ impl Client {
         }
     }
 
-    fn edit(&mut self, ui: &mut Ui, path: &Path, status: &Value, name: &str) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        let ready = self.port.connected();
-        #[cfg(target_arch = "wasm32")]
-        let ready = {
-            let _ = path;
-            status["ready"] == true
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        if !ready {
-            if status["host"] == true {
-                ui.label("The system owns this key. Create a key with Export only (USB/IP) to use Requests.");
-            } else if self.port.opening() {
-                ui.spinner();
-                ui.label("Connecting to this virtual key…");
-            } else if ui.button("Connect to virtual USB").clicked()
-                && let Err(e) = self.port.open(ui.ctx(), path, status)
-            {
-                self.summary = e.to_string();
-            }
-        } else if ui.button("Release virtual USB").clicked() {
-            self.port = Transport::default();
-            self.bcd = None;
-        }
-        if !ready && !self.summary.is_empty() {
-            ui.colored_label(tone(ui, AMBER), &self.summary);
-        }
-        ui.add_space(8.);
-        ui.horizontal_wrapped(|ui| {
-            for family in [
-                Family::Ctap,
-                Family::WebAuthn,
-                Family::OpenPgp,
-                Family::Piv,
-                Family::Oath,
-                Family::Raw,
-            ] {
-                if ui
-                    .selectable_label(self.draft.family == family, family.label())
-                    .clicked()
-                {
-                    self.draft.family(family);
-                    self.confirmation = None;
-                }
-            }
-        });
-        ui.separator();
-        if self.draft.family == Family::WebAuthn {
-            match self.playground.edit(ui, ready, name) {
-                Ok(Some(op)) => {
-                    self.send(ui.ctx(), op.plan, Some(op.pending), op.timeout);
-                    return true;
-                }
-                Err(e) => {
-                    ui.colored_label(tone(ui, AMBER), e.to_string());
-                }
-                Ok(None) => {}
-            }
-            return false;
-        }
+    fn preview(&mut self, ui: &mut Ui, name: &str) -> Result<Option<Plan>> {
         self.draft.fields(ui);
         ui.add_space(8.);
-        let plan = match self.draft.plan(self.bcd) {
-            Ok(p) => p,
-            Err(e) => {
-                ui.colored_label(tone(ui, AMBER), e.to_string());
-                return false;
-            }
-        };
-        ui.strong(if plan.apdu {
-            "Preview · CCID"
-        } else {
-            "Preview · CTAPHID CBOR"
-        });
+        let plan = self.draft.plan(self.bcd)?;
+        layout::section(
+            ui,
+            if plan.apdu {
+                "Preview · CCID"
+            } else {
+                "Preview · CTAPHID CBOR"
+            },
+            if plan.apdu { Icon::Card } else { Icon::Usb },
+        );
         for frame in &plan.frames {
             if plan.public || self.draft.family == Family::Raw {
-                ui.monospace(hex(frame));
+                ui.add(egui::Label::new(egui::RichText::new(hex(frame)).font(mono())).wrap());
             } else {
                 ui.weak(format!("{} bytes · payload hidden", frame.len()));
             }
@@ -320,11 +247,73 @@ impl Client {
             }
             if !checked {
                 self.confirmation = None;
-                return false;
+                return Ok(None);
             }
         }
-        ui.add_space(8.);
-        if send_button(ui, ready) {
+        Ok(Some(plan))
+    }
+
+    fn edit(
+        &mut self,
+        ui: &mut Ui,
+        path: &Path,
+        status: &Value,
+        name: &str,
+        _identity: Rect,
+    ) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        let ready = self.port.connected();
+        #[cfg(target_arch = "wasm32")]
+        let ready = {
+            let _ = path;
+            status["ready"] == true
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let ready = if !ready {
+            if status["host"] == true {
+                ui.label("The system owns this key. Create a key with Export only (USB/IP) to use Requests.");
+            } else if self.port.opening() {
+                ui.spinner();
+                ui.label("Connecting to this virtual key…");
+            } else {
+                let r = band(ui, 34.);
+                if button(ui, cell(r, 0., 192.), "Connect to virtual USB", Icon::Link).clicked() {
+                    self.summary.clear();
+                    if let Err(e) = self.port.open(ui.ctx(), path, status) {
+                        self.summary = e.to_string();
+                    }
+                }
+            }
+            false
+        } else if link(ui, tail(_identity, 142.), "Release virtual USB") {
+            self.port = Transport::default();
+            self.bcd = None;
+            false
+        } else {
+            true
+        };
+        if !ready && !self.summary.is_empty() {
+            ui.colored_label(tone(ui, AMBER), &self.summary);
+        }
+        let mut selected = self.draft.family;
+        layout::families(ui, &mut selected);
+        if selected != self.draft.family {
+            self.draft.family(selected);
+            self.confirmation = None;
+        }
+        let height = (ui.ctx().screen_rect().height() - 296.).clamp(64., 562.);
+        if selected == Family::WebAuthn {
+            match self.playground.edit(ui, ready, name, height) {
+                Ok(Some(op)) => {
+                    self.send(ui.ctx(), op.plan, Some(op.pending), op.timeout);
+                    return true;
+                }
+                Err(e) => self.finish("Request failed".into(), e.to_string()),
+                Ok(None) => {}
+            }
+        } else if let Some(plan) = layout::editor(ui, height, ready, selected as u8, |ui| {
+            self.preview(ui, name)
+        }) {
             self.playground.registered = false;
             self.send(ui.ctx(), plan, None, Duration::from_secs(60));
             return true;
@@ -340,68 +329,46 @@ impl Client {
     ) -> Option<View> {
         let mut next = None;
         let area = ctx.screen_rect();
-        let popup = dialog(
-            ctx,
-            (
-                "requests",
-                path,
-                self.draft.family as u8,
-                self.pane == Pane::Result,
-            ),
-        )
-        .show(ctx, |ui| {
-            ui.set_width((area.width() - 70.).clamp(208., 630.));
-            if self.pane == Pane::Edit && self.draft.family == Family::WebAuthn {
-                ui.set_height((area.height() - 82.).clamp(212., 747.));
-            }
+        let popup = dialog(ctx, ("requests", path, self.pane == Pane::Result)).show(ctx, |ui| {
+            ui.set_width((area.width() - 72.).clamp(208., 632.));
             if modal_title(ui, "Requests") {
                 self.pane = Pane::Closed;
             }
             let board = status["build"]["board"].as_str().unwrap_or("Virtual board");
-            ui.strong(name);
-            ui.weak(format!("{board} · {}", metadata::transport(status)));
-            ui.add_space(10.);
-            let height = (area.height() - 205.).clamp(125., 625.);
-            let long = self.pane == Pane::Edit
-                && matches!(self.draft.family, Family::WebAuthn | Family::Raw);
-            egui::ScrollArea::vertical()
-                .id_salt((self.draft.family as u8, self.pane == Pane::Result))
-                .auto_shrink([false, !long])
-                .max_height(height)
-                .show(ui, |ui| match self.pane {
-                    Pane::Edit => {
-                        if self.edit(ui, path, status, name) {
-                            next = Some(View::Focus)
-                        }
+            let bus = metadata::transport(status);
+            let narrow = ui.available_width() < 500.;
+            let identity = band(ui, if narrow { 44. } else { 28. });
+            let limit = identity.width();
+            #[cfg(not(target_arch = "wasm32"))]
+            let limit = if self.port.connected() && self.pane == Pane::Edit {
+                limit - 150.
+            } else {
+                limit
+            };
+            let first = row(identity, 0., if narrow { 20. } else { identity.height() });
+            icon(ui, first.left_center() + vec2(8., 0.), Icon::Board, BLUE);
+            let w = label(
+                ui,
+                cell(first, 24., (limit - 24.).min(156.)),
+                name,
+                strong(14.),
+                INK,
+            );
+            let info = if narrow {
+                footer(identity, 20.)
+            } else {
+                cell(first, w + 36., limit - w - 36.)
+            };
+            label(ui, info, format!("{board}  ·  {bus}"), small(), SUB);
+            match self.pane {
+                Pane::Edit => {
+                    if self.edit(ui, path, status, name, identity) {
+                        next = Some(View::Focus);
                     }
-                    Pane::Result => {
-                        ui.strong(&self.summary);
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(&self.detail).font(mono())).wrap(),
-                        );
-                        ui.separator();
-                        ui.horizontal_wrapped(|ui| {
-                            if self.playground.registered && ui.button("Authenticate").clicked() {
-                                match self.playground.login() {
-                                    Ok(()) => self.pane = Pane::Edit,
-                                    Err(e) => self.detail = e.to_string(),
-                                }
-                            }
-                            if ui.button("Edit request").clicked() {
-                                self.pane = Pane::Edit;
-                            }
-                            for (label, view) in
-                                [("Workbench", View::Workbench), ("Timeline", View::Timeline)]
-                            {
-                                if ui.button(label).clicked() {
-                                    next = Some(view);
-                                    self.pane = Pane::Closed;
-                                }
-                            }
-                        });
-                    }
-                    Pane::Closed => {}
-                });
+                }
+                Pane::Result => next = self.result(ui, area.height()),
+                Pane::Closed => {}
+            }
         });
         if popup.should_close() {
             self.pane = Pane::Closed;
@@ -464,3 +431,7 @@ impl Desktop {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "composer/tests.rs"]
+mod tests;

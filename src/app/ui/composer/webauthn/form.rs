@@ -45,22 +45,16 @@ fn descriptor(id: String) -> Descriptor {
         transports: vec!["usb".into()],
     }
 }
-fn field(ui: &mut Ui, label: &str, value: &mut String) {
-    ui.label(label);
-    ui.add(
-        egui::TextEdit::singleline(value)
-            .desired_width(f32::INFINITY)
-            .char_limit(4096),
-    );
+fn field(ui: &mut Ui, name: &str, value: &mut String) {
+    layout::text(ui, name, value, true);
 }
-fn choice(ui: &mut Ui, label: &str, value: &mut String, choices: &[&str]) {
-    egui::ComboBox::from_label(label)
-        .selected_text(value.as_str())
-        .show_ui(ui, |ui| {
-            for &s in choices {
-                ui.selectable_value(value, s.to_owned(), s);
-            }
-        });
+
+fn choice(ui: &mut Ui, name: &str, value: &mut String, choices: &[&str]) {
+    layout::select(ui, name, &value.clone(), |ui| {
+        for &s in choices {
+            ui.selectable_value(value, s.to_owned(), s);
+        }
+    });
 }
 fn check<T>(ui: &mut Ui, label: &str, slot: &mut Option<T>, init: impl FnOnce() -> T) {
     let mut on = slot.is_some();
@@ -131,36 +125,66 @@ impl DraftForm {
     fn fields(&mut self, ui: &mut Ui, login: bool, records: &[Record]) -> Result<()> {
         let mut valid = true;
         if login {
-            if let Some(rp) = &mut self.options.rp_id {
-                field(ui, "RP ID", rp);
-            }
-            if let Some(uv) = &mut self.options.user_verification {
+            layout::text(ui, "Test origin", &mut self.origin, false);
+            if let (Some(rp), Some(uv)) =
+                (&mut self.options.rp_id, &mut self.options.user_verification)
+            {
+                layout::pair(
+                    ui,
+                    "site",
+                    |ui| layout::text(ui, "RP ID", rp, false),
+                    |ui| choice(ui, "User verification", uv, POLICY),
+                );
+            } else if let Some(rp) = &mut self.options.rp_id {
+                layout::text(ui, "RP ID", rp, false);
+            } else if let Some(uv) = &mut self.options.user_verification {
                 choice(ui, "User verification", uv, POLICY);
             }
         } else {
             let old = self.preset;
-            egui::ComboBox::from_label("Preset")
-                .selected_text(PRESETS.get(old).copied().unwrap_or("Custom"))
-                .show_ui(ui, |ui| {
-                    for (n, title) in PRESETS.iter().enumerate() {
-                        ui.selectable_value(&mut self.preset, n, *title);
-                    }
-                });
-            if old != self.preset {
+            layout::pair(
+                ui,
+                "defaults",
+                |ui| {
+                    layout::select(
+                        ui,
+                        "Preset",
+                        PRESETS.get(old).copied().unwrap_or("Custom"),
+                        |ui| {
+                            for (n, title) in PRESETS.iter().enumerate() {
+                                ui.selectable_value(&mut self.preset, n, *title);
+                            }
+                        },
+                    );
+                },
+                |ui| layout::text(ui, "Test origin", &mut self.origin, false),
+            );
+            if self.preset != old {
                 self.apply_preset();
             }
+            ui.add_space(4.);
             if let Some(rp) = &mut self.options.rp {
-                field(ui, "RP ID", &mut rp.id);
-                field(ui, "RP name", &mut rp.name);
+                layout::pair(
+                    ui,
+                    "relying party",
+                    |ui| layout::text(ui, "RP ID", &mut rp.id, false),
+                    |ui| layout::text(ui, "RP name", &mut rp.name, false),
+                );
             }
             if let Some(user) = &mut self.options.user {
-                field(ui, "Username", &mut user.name);
-                field(ui, "Display name", &mut user.display_name);
-                field(ui, "User ID · Base64URL", &mut user.id);
-                if ui.button("New user ID").clicked() {
+                layout::section(ui, "Account", Icon::Key);
+                layout::pair(
+                    ui,
+                    "user",
+                    |ui| layout::text(ui, "Username", &mut user.name, false),
+                    |ui| layout::text(ui, "Display name", &mut user.display_name, false),
+                );
+                ui.add_space(4.);
+                if layout::generated(ui, "User ID · Base64URL", &mut user.id, "New user ID") {
                     user.id = fresh()?;
                 }
             }
+            layout::section(ui, "Authenticator", Icon::Chip);
             if let Some(algs) = &mut self.options.pub_key_cred_params {
                 let entry = self.order.get_or_insert_with(|| {
                     algs.iter()
@@ -184,8 +208,12 @@ impl DraftForm {
                 }
             }
             if let Some(s) = &mut self.options.authenticator_selection {
-                choice(ui, "Resident key", &mut s.resident_key, POLICY);
-                choice(ui, "User verification", &mut s.user_verification, POLICY);
+                layout::pair(
+                    ui,
+                    "policy",
+                    |ui| choice(ui, "Resident key", &mut s.resident_key, POLICY),
+                    |ui| choice(ui, "User verification", &mut s.user_verification, POLICY),
+                );
                 check(
                     ui,
                     "Cross-platform attachment",
@@ -197,6 +225,7 @@ impl DraftForm {
                 choice(ui, "Attestation", a, &["none", "direct", "indirect"]);
             }
         }
+        layout::section(ui, "Request options", Icon::Settings);
         let list = if login {
             &mut self.options.allow_credentials
         } else {
@@ -240,18 +269,18 @@ impl DraftForm {
         let mut hints = self.options.hints.join(",");
         field(ui, "Client hints · comma separated", &mut hints);
         self.options.hints = csv(&hints);
-        field(ui, "Challenge · Base64URL", &mut self.options.challenge);
-        let refresh = ui
-            .horizontal_wrapped(|ui| {
-                let refresh = ui.button("New challenge").clicked();
-                ui.label("Timeout in ms");
-                ui.add(egui::DragValue::new(&mut self.options.timeout));
-                refresh
-            })
-            .inner;
-        if refresh {
+        if layout::generated(
+            ui,
+            "Challenge · Base64URL",
+            &mut self.options.challenge,
+            "New challenge",
+        ) {
             self.options.challenge = fresh()?;
         }
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Timeout in ms");
+            ui.add(egui::DragValue::new(&mut self.options.timeout));
+        });
         ui.collapsing("Extensions", |ui| {
             extensions(ui, &mut self.options.extensions, login)
         });
@@ -371,15 +400,35 @@ impl Editor {
     }
     pub fn show(&mut self, ui: &mut Ui, records: &[Record]) -> Result<Prepared> {
         let was = self.login;
-        let switch = ui
-            .horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.login, false, "Create passkey");
-                ui.selectable_value(&mut self.login, true, "Authenticate");
-                let json = self.active().json.is_some();
-                ui.selectable_label(json, if json { "Show form" } else { "Edit JSON" })
-                    .clicked()
-            })
-            .inner;
+        let json = self.active().json.is_some();
+        let wide = ui.available_width() >= 380.;
+        let r = band(ui, if wide { 36. } else { 80. });
+        let action = if wide {
+            cell(r, 0., (r.width() - 16.) * 0.5)
+        } else {
+            row(r, 0., 36.)
+        };
+        let edit = if wide { tail(r, 108.) } else { footer(r, 36.) };
+        let variants = [(false, "Create passkey"), (true, "Authenticate")];
+        dropdown(
+            ui,
+            action,
+            "operation",
+            if was { variants[1].1 } else { variants[0].1 },
+            |ui| {
+                for (v, name) in variants {
+                    ui.selectable_value(&mut self.login, v, name);
+                }
+            },
+        );
+        let switch = button(
+            ui,
+            edit,
+            if json { "Show form" } else { "Edit JSON" },
+            Icon::None,
+        )
+        .clicked();
+        ui.add_space(8.);
         if was != self.login {
             self.confirmed = None;
         }
@@ -387,12 +436,13 @@ impl Editor {
         let draft = self.active();
         draft.init(login)?;
 
-        field(ui, "Test origin", &mut draft.origin);
         let opened = switch && draft.json.is_none();
         if opened {
             draft.json = Some(serde_json::to_string_pretty(&draft.options)?);
         }
         if let Some(text) = &mut draft.json {
+            layout::text(ui, "Test origin", &mut draft.origin, false);
+            layout::caption(ui, "Public key options · JSON");
             ui.add(
                 egui::TextEdit::multiline(text)
                     .code_editor()

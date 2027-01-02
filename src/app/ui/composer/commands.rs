@@ -371,21 +371,19 @@ impl Draft {
     pub fn fields(&mut self, ui: &mut Ui) {
         if self.family == Family::Ctap {
             let before = self.command;
-            egui::ComboBox::from_label("Command")
-                .selected_text(self.command.label())
-                .show_ui(ui, |ui| {
-                    for op in [
-                        Ctap::Info,
-                        Ctap::Make,
-                        Ctap::Get,
-                        Ctap::Pin,
-                        Ctap::Manage,
-                        Ctap::Config,
-                        Ctap::Vendor,
-                    ] {
-                        ui.selectable_value(&mut self.command, op, op.label());
-                    }
-                });
+            layout::select(ui, "Command", self.command.label(), |ui| {
+                for op in [
+                    Ctap::Info,
+                    Ctap::Make,
+                    Ctap::Get,
+                    Ctap::Pin,
+                    Ctap::Manage,
+                    Ctap::Config,
+                    Ctap::Vendor,
+                ] {
+                    ui.selectable_value(&mut self.command, op, op.label());
+                }
+            });
             if before != self.command {
                 self.cbor = self.command.template(if self.command == Ctap::Vendor {
                     ctap::VENDOR_CONFIG_COMMANDS
@@ -398,16 +396,19 @@ impl Draft {
                 let current = choices
                     .iter()
                     .find(|(id, _)| self.command.template(*id) == self.cbor);
-                egui::ComboBox::from_label("Subcommand template")
-                    .selected_text(current.map_or("Custom CBOR", |(_, name)| *name))
-                    .show_ui(ui, |ui| {
+                layout::select(
+                    ui,
+                    "Subcommand template",
+                    current.map_or("Custom CBOR", |(_, name)| *name),
+                    |ui| {
                         for &(id, title) in choices {
                             ui.selectable_value(&mut self.cbor, self.command.template(id), title);
                         }
-                    });
+                    },
+                );
             }
             if self.command != Ctap::Info {
-                ui.label("Parameters · CBOR in hex");
+                layout::caption(ui, "Parameters · CBOR in hex");
                 ui.add(
                     egui::TextEdit::multiline(&mut self.cbor)
                         .font(mono())
@@ -422,7 +423,7 @@ impl Draft {
                 ui.selectable_value(&mut self.apdu, false, "CTAP");
                 ui.selectable_value(&mut self.apdu, true, "APDU");
             });
-            ui.label("Complete message · hex");
+            layout::caption(ui, "Complete message · hex");
             ui.add(
                 egui::TextEdit::multiline(&mut self.raw)
                     .font(mono())
@@ -437,13 +438,11 @@ impl Draft {
                 Family::Oath => &[CardOp::List, CardOp::Add, CardOp::Delete],
                 _ => &[],
             };
-            egui::ComboBox::from_label("Operation")
-                .selected_text(self.card.label())
-                .show_ui(ui, |ui| {
-                    for &op in std::iter::once(&CardOp::Select).chain(operations) {
-                        ui.selectable_value(&mut self.card, op, op.label());
-                    }
-                });
+            layout::select(ui, "Operation", self.card.label(), |ui| {
+                for &op in std::iter::once(&CardOp::Select).chain(operations) {
+                    ui.selectable_value(&mut self.card, op, op.label());
+                }
+            });
             match self.card {
                 CardOp::Metadata | CardOp::Certificate => {
                     ui.horizontal_wrapped(|ui| {
@@ -453,8 +452,7 @@ impl Draft {
                     });
                 }
                 CardOp::Read => {
-                    ui.label("Tag · hex");
-                    ui.text_edit_singleline(&mut self.tag);
+                    layout::text(ui, "Tag · hex", &mut self.tag, true);
                 }
                 CardOp::Public => {
                     ui.horizontal_wrapped(|ui| {
@@ -465,8 +463,7 @@ impl Draft {
                     });
                 }
                 CardOp::Add | CardOp::Delete => {
-                    ui.label("Account");
-                    ui.text_edit_singleline(&mut self.account);
+                    layout::text(ui, "Account", &mut self.account, false);
                     ui.weak("Public RFC 6238 test seed. Do not use for a real account.");
                 }
                 _ => {}

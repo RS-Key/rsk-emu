@@ -82,42 +82,51 @@ pub(super) struct Start {
 }
 
 impl Playground {
-    pub fn edit(&mut self, ui: &mut Ui, ready: bool, name: &str) -> Result<Option<Start>> {
-        let prepared = self.editor.show(ui, &self.records)?;
-        ensure!(
-            !self.used.contains(&prepared.challenge),
-            "Challenge already used. Generate a new challenge."
-        );
-        let label = if self.editor.login {
-            "Authenticate"
-        } else {
-            "Create passkey"
+    pub fn edit(
+        &mut self,
+        ui: &mut Ui,
+        ready: bool,
+        name: &str,
+        height: f32,
+    ) -> Result<Option<Start>> {
+        let prepared = layout::editor(ui, height, ready, ("WebAuthn", self.editor.login), |ui| {
+            let prepared = self.editor.show(ui, &self.records)?;
+            ensure!(
+                !self.used.contains(&prepared.challenge),
+                "Challenge already used. Generate a new challenge."
+            );
+            let label = if self.editor.login {
+                "Authenticate"
+            } else {
+                "Create passkey"
+            };
+            ui.separator();
+            ui.strong(format!("Preview · {label} · {}", prepared.request.rp_id));
+            ui.label(format!(
+                "{} · {} ms · {} credential IDs",
+                prepared.origin,
+                prepared.timeout.as_millis(),
+                prepared.request.credentials.len()
+            ));
+            ui.weak("Virtual USB only. Hints are advisory. Browser autofill, platform keys and enterprise attestation are unavailable.");
+            if let ctap::Kind::Create { algorithms, .. } = &prepared.request.kind {
+                ui.label(format!("COSE order {algorithms:?}"));
+                if algorithms.iter().any(|a| matches!(a, -58..=-54)) {
+                    ui.weak("Composite signatures require a composite-pqc build. GetInfo checks availability before creation.");
+                }
+                if algorithms.iter().any(|a| !verify::supported(*a)) {
+                    ui.weak("Unsupported alternatives are still offered in order. The selected algorithm must have a verifier.");
+                }
+            }
+            let write = matches!(prepared.request.ext.large, ctap::Large::Write { .. });
+            if write && !self.editor.confirm(ui, name) {
+                return Ok(None);
+            }
+            Ok(Some((prepared, label)))
+        });
+        let Some((prepared, label)) = prepared else {
+            return Ok(None);
         };
-        ui.separator();
-        ui.strong(format!("Preview · {label} · {}", prepared.request.rp_id));
-        ui.label(format!(
-            "{} · {} ms · {} credential IDs",
-            prepared.origin,
-            prepared.timeout.as_millis(),
-            prepared.request.credentials.len()
-        ));
-        ui.weak("Virtual USB only. Hints are advisory. Browser autofill, platform keys and enterprise attestation are unavailable.");
-        if let ctap::Kind::Create { algorithms, .. } = &prepared.request.kind {
-            ui.label(format!("COSE order {algorithms:?}"));
-            if algorithms.iter().any(|a| matches!(a, -58..=-54)) {
-                ui.weak("Composite signatures require a composite-pqc build. GetInfo checks availability before creation.");
-            }
-            if algorithms.iter().any(|a| !verify::supported(*a)) {
-                ui.weak("Unsupported alternatives are still offered in order. The selected algorithm must have a verifier.");
-            }
-        }
-        let write = matches!(prepared.request.ext.large, ctap::Large::Write { .. });
-        if write && !self.editor.confirm(ui, name) {
-            return Ok(None);
-        }
-        if !super::send_button(ui, ready) {
-            return Ok(None);
-        }
         self.start(prepared, label).map(Some)
     }
     fn start(&mut self, mut p: Prepared, label: &'static str) -> Result<Start> {
